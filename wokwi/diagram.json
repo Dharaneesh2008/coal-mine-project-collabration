@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "author": "SMART MINE Digital Twin",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht1",
+      "top": -180,
+      "left": -150,
+      "attrs": {
+        "temperature": "28.4",
+        "humidity": "62.0"
+      }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot_ch4",
+      "top": -180,
+      "left": 180,
+      "attrs": {
+        "label": "CH4 Methane"
+      }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot_co",
+      "top": -60,
+      "left": 240,
+      "attrs": {
+        "label": "CO Gas"
+      }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot_dust",
+      "top": 70,
+      "left": 240,
+      "attrs": {
+        "label": "Dust PM2.5"
+      }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot_aqi",
+      "top": 195,
+      "left": 180,
+      "attrs": {
+        "label": "Air Quality"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_fan",
+      "top": 40,
+      "left": -190,
+      "attrs": {
+        "color": "green",
+        "label": "FAN RELAY"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_alarm",
+      "top": 120,
+      "left": -190,
+      "attrs": {
+        "color": "red",
+        "label": "ALARM"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_fan",
+      "top": 88,
+      "left": -125,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_alarm",
+      "top": 168,
+      "left": -125,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "bz1",
+      "top": 195,
+      "left": -210,
+      "attrs": {
+        "volume": "0.5"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_dht",
+      "top": -215,
+      "left": -185,
+      "attrs": {
+        "text": "DHT22 Temp + Humidity (GPIO15)"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_ch4",
+      "top": -215,
+      "left": 165,
+      "attrs": {
+        "text": "Methane CH4 (GPIO34)"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_co",
+      "top": -90,
+      "left": 230,
+      "attrs": {
+        "text": "CO Gas (GPIO35)"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_dust",
+      "top": 40,
+      "left": 230,
+      "attrs": {
+        "text": "Dust PM2.5 (GPIO32)"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_aqi",
+      "top": 165,
+      "left": 170,
+      "attrs": {
+        "text": "Air Quality (GPIO33)"
+      }
+    }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+
+    [ "dht1:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "dht1:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "dht1:SDA", "esp:15", "gold", [ "v20", "h80" ] ],
+
+    [ "pot_ch4:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "pot_ch4:GND", "esp:GND.2", "black", [ "v0" ] ],
+    [ "pot_ch4:SIG", "esp:34", "orange", [ "v20", "h-90" ] ],
+
+    [ "pot_co:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "pot_co:GND", "esp:GND.2", "black", [ "v0" ] ],
+    [ "pot_co:SIG", "esp:35", "cyan", [ "h-90" ] ],
+
+    [ "pot_dust:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "pot_dust:GND", "esp:GND.2", "black", [ "v0" ] ],
+    [ "pot_dust:SIG", "esp:32", "purple", [ "h-90" ] ],
+
+    [ "pot_aqi:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "pot_aqi:GND", "esp:GND.2", "black", [ "v0" ] ],
+    [ "pot_aqi:SIG", "esp:33", "blue", [ "h-90" ] ],
+
+    [ "led_fan:A", "r_fan:1", "green", [ "v0" ] ],
+    [ "r_fan:2", "esp:27", "green", [ "h0" ] ],
+    [ "led_fan:C", "esp:GND.1", "black", [ "v0" ] ],
+
+    [ "led_alarm:A", "r_alarm:1", "red", [ "v0" ] ],
+    [ "r_alarm:2", "esp:26", "red", [ "h0" ] ],
+    [ "led_alarm:C", "esp:GND.1", "black", [ "v0" ] ],
+
+    [ "bz1:1", "esp:GND.1", "black", [ "v0" ] ],
+    [ "bz1:2", "esp:25", "magenta", [ "h80" ] ]
+  ],
+  "dependencies": {}
+}

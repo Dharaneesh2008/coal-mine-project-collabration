@@ -1,0 +1,520 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Users,
+  Radio,
+  AlertTriangle,
+  ShieldAlert,
+  Fan,
+  ShieldCheck,
+  ArrowRight,
+  CheckCircle2,
+  ExternalLink,
+  Wrench,
+  Activity,
+  Box,
+  MapPin,
+} from 'lucide-react';
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ReferenceLine,
+} from 'recharts';
+import { Link, useNavigate } from 'react-router-dom';
+import api from '../services/api';
+import { useMine } from '../contexts/MineContext';
+import PageHeader from '../components/PageHeader';
+import MetricCard from '../components/MetricCard';
+import StatusBadge from '../components/StatusBadge';
+import { openExternalSimulator } from '../utils/externalSimulator';
+
+const METRIC_TABS = [
+  { id: 'methane', label: 'Methane (CH4)', unit: 'ppm', warn: 800, color: '#4F46E5' },
+  { id: 'co', label: 'CO Level', unit: 'ppm', warn: 35, color: '#E11D48' },
+  { id: 'dust', label: 'Dust (PM)', unit: 'µg/m³', warn: 120, color: '#7C3AED' },
+  { id: 'climate', label: 'Temp & Humidity', unit: '°C / %', color: '#EA580C' },
+];
+
+export default function OverviewPage() {
+  const navigate = useNavigate();
+  const { mineStatus, sensors, zones, workers, alerts, simStatus, refreshAll } = useMine();
+  const [trendData, setTrendData] = useState([]);
+  const [equipment, setEquipment] = useState({ fans: [], machinery: [] });
+  const [activeMetric, setActiveMetric] = useState('methane');
+
+  const kpis = mineStatus?.kpis || {
+    totalWorkers: workers.length,
+    workersInside: workers.filter((w) => w.isInsideMine).length,
+    totalSensors: sensors.length,
+    onlineSensors: sensors.filter((s) => s.connectionStatus === 'ONLINE').length,
+    activeWarnings: alerts.filter((a) => a.status !== 'RESOLVED' && a.severity === 'WARNING').length,
+    criticalIncidents: alerts.filter((a) => a.status !== 'RESOLVED' && a.severity === 'CRITICAL').length,
+    avgTemperature: 0,
+    peakMethane: 0,
+    peakCO: 0,
+    avgDust: 0,
+    avgHumidity: 0,
+    activeVentilationZones: zones.filter((z) => z.ventilationActive).length,
+    totalZones: zones.length,
+  };
+
+  useEffect(() => {
+    let mounted = true;
+    api
+      .get('/sensors/history?limit=150')
+      .then(({ data }) => {
+        if (!mounted) return;
+        const grouped = {};
+        for (const r of [...(data.readings || [])].reverse()) {
+          const label = new Date(r.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+          if (!grouped[label]) grouped[label] = { time: label };
+          if (r.category === 'METHANE') grouped[label].methane = r.value;
+          if (r.category === 'CO') grouped[label].co = r.value;
+          if (r.category === 'TEMPERATURE') grouped[label].temp = r.value;
+          if (r.category === 'HUMIDITY') grouped[label].humidity = r.value;
+          if (r.category === 'DUST') grouped[label].dust = r.value;
+        }
+        setTrendData(Object.values(grouped).slice(-24));
+      })
+      .catch(() => {});
+
+    api
+      .get('/digital-twin/equipment')
+      .then(({ data }) => {
+        if (mounted) setEquipment({ fans: data.fans || [], machinery: data.machinery || [] });
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+    };
+  }, [mineStatus?.simulator?.tickCount, sensors]);
+
+  const handleQuickAck = async (alertId) => {
+    try {
+      await api.post(`/alerts/${alertId}/acknowledge`);
+      refreshAll();
+    } catch {
+      // handled gracefully
+    }
+  };
+
+  const handleQuickScenario = async (scenario) => {
+    await api.post('/simulation/scenario', { scenario }).catch(() => {});
+    refreshAll();
+  };
+
+  const mineStatusLabel = mineStatus?.mineOperationalStatus || 'NOMINAL';
+  const activeAlertsTotal = kpis.activeWarnings + kpis.criticalIncidents;
+  const unresolvedAlerts = alerts.filter((a) => a.status !== 'RESOLVED');
+  const recentRfid = mineStatus?.recentRfid || [];
+  const currentTabMeta = METRIC_TABS.find((t) => t.id === activeMetric) || METRIC_TABS[0];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Mine Operations Overview"
+        subtitle="Unified monitoring across underground zones, sensors, workforce check-ins, and equipment"
+        badge={<StatusBadge status={mineStatusLabel} />}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={openExternalSimulator}
+              className="mono-btn-secondary px-3.5 py-2 text-xs flex items-center gap-1.5"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>External Sensor Sim</span>
+            </button>
+            {mineStatus?.dataMode === 'HARDWARE' ? (
+              <Link to="/hardware" className="mono-btn-secondary px-3.5 py-2 text-xs flex items-center gap-1.5">
+                <Radio className="h-3.5 w-3.5" />
+                <span>Wokwi Connection</span>
+              </Link>
+            ) : (
+              <select
+                value={simStatus?.scenario || 'NORMAL'}
+                onChange={(e) => handleQuickScenario(e.target.value)}
+                className="mono-input px-3 py-2 text-xs font-medium"
+              >
+                <option value="NORMAL">Scenario: Normal</option>
+                <option value="METHANE_WARNING">Scenario: Methane Spike</option>
+                <option value="CO_WARNING">Scenario: CO Warning</option>
+                <option value="HIGH_DUST">Scenario: High Dust</option>
+                <option value="VENTILATION_FAILURE">Scenario: Fan Fault</option>
+              </select>
+            )}
+            <Link to="/digital-twin" className="mono-btn-primary px-4 py-2 text-xs flex items-center gap-2">
+              <span>Full 3D Twin</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </>
+        }
+      />
+
+      {/* 6 Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+        <MetricCard
+          title="Workers Underground"
+          value={`${kpis.workersInside} / ${kpis.totalWorkers}`}
+          subtitle="RFID portal check-ins"
+          icon={Users}
+          tone="info"
+          onClick={() => navigate('/workers')}
+        />
+        <MetricCard
+          title="Active Sensors"
+          value={`${kpis.onlineSensors} / ${kpis.totalSensors}`}
+          subtitle={mineStatus?.dataMode === 'HARDWARE' ? 'Wokwi ESP32 live' : 'SIMULATION mode'}
+          icon={Radio}
+          tone={kpis.onlineSensors > 0 ? 'success' : 'cyan'}
+          onClick={() => navigate('/sensors')}
+        />
+        <MetricCard
+          title="Active Alerts"
+          value={activeAlertsTotal}
+          subtitle={`${kpis.activeWarnings} warning open`}
+          icon={AlertTriangle}
+          tone={activeAlertsTotal > 0 ? 'warning' : 'neutral'}
+          onClick={() => navigate('/alerts')}
+        />
+        <MetricCard
+          title="Critical Alerts"
+          value={kpis.criticalIncidents}
+          subtitle="Immediate response"
+          icon={ShieldAlert}
+          tone={kpis.criticalIncidents > 0 ? 'critical' : 'success'}
+          onClick={() => navigate('/alerts')}
+        />
+        <MetricCard
+          title="Ventilation Fans"
+          value={`${kpis.activeVentilationZones} / ${kpis.totalZones}`}
+          subtitle="Exhaust units active"
+          icon={Fan}
+          tone="cyan"
+          onClick={() => navigate('/equipment')}
+        />
+        <MetricCard
+          title="Overall Mine Status"
+          value={mineStatusLabel}
+          subtitle="User & role governance"
+          icon={ShieldCheck}
+          tone={mineStatusLabel === 'CRITICAL' ? 'critical' : mineStatusLabel === 'WARNING' ? 'warning' : 'success'}
+          onClick={() => navigate('/users')}
+        />
+      </div>
+
+      {/* Main Row: Mine Zone Health Matrix (no embedded 3D clutter) + Live Alerts Panel */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        <div className="xl:col-span-8 mono-card p-5 flex flex-col justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
+                <MapPin className="h-4 w-4 text-[#2563EB]" />
+                <span>Mine Sector &amp; Zone Health Summary</span>
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                Live operational overview across all 5 monitored mining sectors
+              </p>
+            </div>
+            <Link to="/digital-twin" className="mono-btn-primary px-3.5 py-1.5 text-xs flex items-center gap-1.5">
+              <Box className="h-3.5 w-3.5" />
+              <span>Open 4K 3D Digital Twin</span>
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 flex-1">
+            {zones.map((z) => {
+              const zoneSensors = sensors.filter((s) => s.zoneId === z.zoneId);
+              const onlineInZone = zoneSensors.filter((s) => s.connectionStatus === 'ONLINE' && s.deviceId !== 'AWAITING-WOKWI');
+              const zoneWorkers = workers.filter((w) => w.assignedZoneId === z.zoneId && w.isInsideMine).length;
+              const borderAccent =
+                z.status === 'CRITICAL'
+                  ? 'border-l-4 border-l-[#DC2626]'
+                  : z.status === 'WARNING'
+                  ? 'border-l-4 border-l-[#D97706]'
+                  : 'border-l-4 border-l-[#16A34A]';
+
+              return (
+                <div
+                  key={z.zoneId}
+                  onClick={() => navigate(`/digital-twin?zone=${z.zoneId}`)}
+                  className={`p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] hover:border-[#2563EB] hover:bg-[#EFF6FF]/40 transition-all cursor-pointer flex flex-col justify-between gap-3 ${borderAccent}`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-mono font-semibold text-[#2563EB]">{z.zoneId}</div>
+                      <h3 className="text-xs font-semibold text-[#0F172A] truncate mt-0.5">{z.name}</h3>
+                      <div className="text-[11px] text-[#64748B]">Depth -{z.depthMeters}m</div>
+                    </div>
+                    <StatusBadge status={z.status} size="xs" />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                    <div className="p-2 rounded-lg bg-white border border-[#E2E8F0]">
+                      <div className="text-[#64748B]">Nodes</div>
+                      <div className="font-mono font-semibold text-[#0F172A]">
+                        {onlineInZone.length}/{zoneSensors.length}
+                      </div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-white border border-[#E2E8F0]">
+                      <div className="text-[#64748B]">Fan</div>
+                      <div className="font-mono font-semibold text-[#0891B2]">{z.fanSpeedPercent ?? 0}%</div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-white border border-[#E2E8F0]">
+                      <div className="text-[#64748B]">Crew</div>
+                      <div className="font-mono font-semibold text-[#0F172A]">{zoneWorkers}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#E2E8F0] text-[#475569]">
+                    <span className="truncate">{z.buzzerActive ? 'Alarm Buzzer ACTIVE' : 'Buzzer Standby'}</span>
+                    <span className="font-semibold text-[#2563EB] shrink-0">Inspect 3D →</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Live Alerts Panel */}
+        <div className="xl:col-span-4 mono-card p-5 flex flex-col">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-sm font-semibold text-[#0F172A]">Live Alerts</h2>
+              <p className="text-xs text-[#64748B] mt-0.5">{unresolvedAlerts.length} active or acknowledged</p>
+            </div>
+            <Link to="/alerts" className="text-xs font-semibold text-[#2563EB] hover:underline">
+              View All →
+            </Link>
+          </div>
+
+          <div className="space-y-2.5 flex-1 max-h-[360px] overflow-y-auto">
+            {unresolvedAlerts.length === 0 ? (
+              <div className="p-6 rounded-xl bg-[#ECFDF5]/60 border border-[#A7F3D0] text-center text-xs text-[#15803D]">
+                No unresolved alerts. All zones are operating within safe thresholds.
+              </div>
+            ) : (
+              unresolvedAlerts.slice(0, 6).map((a) => (
+                <div key={a.alertId} className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#0F172A] truncate">{a.title}</span>
+                    <StatusBadge status={a.severity} size="xs" />
+                  </div>
+                  <p className="text-[11px] text-[#475569] line-clamp-2">{a.message}</p>
+                  <div className="flex items-center justify-between pt-1 text-[11px] text-[#64748B]">
+                    <span className="font-mono">{a.zoneId} • {new Date(a.createdAt).toLocaleTimeString()}</span>
+                    {a.status === 'ACTIVE' && (
+                      <button
+                        onClick={() => handleQuickAck(a.alertId)}
+                        className="font-semibold text-[#2563EB] hover:underline flex items-center gap-1"
+                      >
+                        <CheckCircle2 className="h-3 w-3" /> Acknowledge
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Real-Time Trends Chart + Sensor Overview */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <div className="xl:col-span-8 mono-card p-5 flex flex-col">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 className="text-sm font-semibold text-[#0F172A]">Real-Time Trends</h2>
+              <p className="text-xs text-[#64748B] mt-0.5">Live sensor history with warning threshold indicator</p>
+            </div>
+            <div className="flex flex-wrap gap-1 bg-[#F1F5F9] p-1 rounded-lg border border-[#E2E8F0]">
+              {METRIC_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveMetric(tab.id)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                    activeMetric === tab.id
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="h-64 w-full">
+            {trendData.length === 0 ? (
+              <div className="h-full rounded-xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] flex flex-col items-center justify-center text-center p-6 gap-2.5">
+                <Activity className="h-6 w-6 text-[#2563EB]" />
+                <div>
+                  <div className="text-xs font-semibold text-[#0F172A]">Awaiting Live Sensor Stream</div>
+                  <p className="text-[11px] text-[#64748B] mt-0.5">
+                    Adjust values in the External Sensor Simulator or start Wokwi ESP32 to plot real-time curves.
+                  </p>
+                </div>
+                <button onClick={openExternalSimulator} className="mono-btn-primary px-3.5 py-1.5 text-xs flex items-center gap-1.5">
+                  <ExternalLink className="h-3.5 w-3.5" /> Open External Sensor Sim
+                </button>
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                {activeMetric === 'climate' ? (
+                  <LineChart data={trendData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <XAxis dataKey="time" stroke="#64748B" fontSize={11} />
+                    <YAxis stroke="#64748B" fontSize={11} />
+                    <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderColor: '#CBD5E1', borderRadius: '8px', fontSize: '12px', color: '#0F172A' }} />
+                    <Line type="monotone" dataKey="temp" name="Temperature (°C)" stroke="#EA580C" strokeWidth={2.2} dot={false} />
+                    <Line type="monotone" dataKey="humidity" name="Humidity (%)" stroke="#0891B2" strokeWidth={2.2} dot={false} />
+                  </LineChart>
+                ) : (
+                  <AreaChart data={trendData}>
+                    <defs>
+                      <linearGradient id="telemetryArea" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={currentTabMeta.color} stopOpacity={0.22} />
+                        <stop offset="95%" stopColor={currentTabMeta.color} stopOpacity={0.01} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <XAxis dataKey="time" stroke="#64748B" fontSize={11} />
+                    <YAxis stroke="#64748B" fontSize={11} />
+                    <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderColor: '#CBD5E1', borderRadius: '8px', fontSize: '12px', color: '#0F172A' }} />
+                    {currentTabMeta.warn && (
+                      <ReferenceLine
+                        y={currentTabMeta.warn}
+                        stroke="#D97706"
+                        strokeDasharray="4 4"
+                        label={{ value: `Warn ${currentTabMeta.warn}`, position: 'insideTopRight', fill: '#D97706', fontSize: 11 }}
+                      />
+                    )}
+                    <Area
+                      type="monotone"
+                      dataKey={activeMetric}
+                      name={`${currentTabMeta.label} (${currentTabMeta.unit})`}
+                      stroke={currentTabMeta.color}
+                      fill="url(#telemetryArea)"
+                      strokeWidth={2.2}
+                    />
+                  </AreaChart>
+                )}
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+
+        {/* Sensor Overview */}
+        <div className="xl:col-span-4 mono-card p-5 flex flex-col">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold text-[#0F172A]">Sensor Overview</h2>
+            <Link to="/sensors" className="text-xs font-semibold text-[#2563EB] hover:underline">
+              All Sensors →
+            </Link>
+          </div>
+          <div className="space-y-2.5 flex-1">
+            {sensors.slice(0, 5).map((s) => {
+              const isAwaiting = s.status === 'OFFLINE' || s.deviceId === 'AWAITING-WOKWI';
+              return (
+                <div key={s.sensorId} className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#0F172A] truncate">{s.name}</div>
+                    <div className="text-[11px] font-mono text-[#64748B]">{s.sensorId} • {s.zoneId}</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-sm font-mono font-semibold text-[#0F172A]">
+                      {isAwaiting ? <span className="text-[#64748B]">--</span> : `${s.latestValue} ${s.unit}`}
+                    </div>
+                    <StatusBadge status={s.status} size="xs" />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Row: Worker Status Summary + Equipment Status */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="mono-card p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-sm font-semibold text-[#0F172A]">Worker Status Summary</h2>
+              <p className="text-xs text-[#64748B]">Discrete RFID portal entry &amp; exit logs</p>
+            </div>
+            <Link to="/workers" className="text-xs font-semibold text-[#2563EB] hover:underline">
+              Directory →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 mb-4">
+            <div className="p-3 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE]">
+              <div className="text-xs text-[#1D4ED8] font-medium">Underground</div>
+              <div className="text-xl font-mono font-semibold text-[#0F172A] mt-1">{kpis.workersInside}</div>
+            </div>
+            <div className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
+              <div className="text-xs text-[#64748B]">Surface / Outside</div>
+              <div className="text-xl font-mono font-semibold text-[#0F172A] mt-1">
+                {Math.max(0, kpis.totalWorkers - kpis.workersInside)}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2 max-h-48 overflow-y-auto">
+            {recentRfid.slice(0, 4).map((r) => (
+              <div key={r.eventId} className="p-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Activity className="h-3.5 w-3.5 text-[#0891B2] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-medium text-[#0F172A] truncate">{r.workerName}</div>
+                    <div className="text-[11px] text-[#64748B] truncate">{r.checkpointName} • {r.zoneId}</div>
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded bg-white border border-[#E2E8F0] font-mono text-[11px] text-[#0F172A]">
+                  {r.action}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="mono-card p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-sm font-semibold text-[#0F172A]">Equipment Status</h2>
+              <p className="text-xs text-[#64748B]">Ventilation fans &amp; heavy mining assets</p>
+            </div>
+            <Link to="/equipment" className="text-xs font-semibold text-[#2563EB] hover:underline">
+              All Equipment →
+            </Link>
+          </div>
+          <div className="space-y-2.5 max-h-72 overflow-y-auto">
+            {[...(equipment.machinery || []), ...(equipment.fans || []).slice(0, 4)].map((eq) => (
+              <div key={eq.equipmentId} className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Wrench className="h-4 w-4 text-[#0891B2] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#0F172A] truncate">{eq.name}</div>
+                    <div className="text-[11px] font-mono text-[#64748B]">{eq.equipmentId} • {eq.zoneId}</div>
+                  </div>
+                </div>
+                <StatusBadge
+                  status={eq.fault ? 'CRITICAL' : eq.isOn ? 'ONLINE' : 'OFFLINE'}
+                  label={eq.isOn ? 'Running' : 'Idle'}
+                  size="xs"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

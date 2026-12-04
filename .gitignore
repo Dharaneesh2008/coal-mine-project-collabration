@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Persistent runtime database & logs
+backend/data/
+*.log
+
+# Build outputs
+dist/
+frontend/dist/
+
+# Environment variables (keep template examples)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Unity generated caches, IDE files & logs
+unity-project/Library/
+unity-project/Logs/
+unity-project/Temp/
+unity-project/Obj/
+unity-project/Build/
+unity-project/Builds/
+unity-project/UserSettings/
+unity-project/.vscode/
+unity-project/*.csproj
+unity-project/*.slnx
+unity-project/*.sln
+
+# OS artifacts
+.DS_Store
+Thumbs.db

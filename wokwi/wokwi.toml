@@ -1,0 +1,8 @@
+[wokwi]
+version = 1
+firmware = ".pio/build/esp32dev/firmware.bin"
+elf = ".pio/build/esp32dev/firmware.elf"
+
+# Enables Wokwi Private Gateway when running in VS Code on this machine
+# Set net = true for VS Code Wokwi Gateway -> http://host.wokwi.internal:5000/api/sensors/data
+rfc2217ServerPort = 4000

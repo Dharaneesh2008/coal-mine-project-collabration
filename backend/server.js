@@ -1,0 +1,101 @@
+require('dotenv').config();
+const http = require('http');
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const morgan = require('morgan');
+
+const { connectDatabase, getDatabaseMode } = require('./config/db');
+const { seedDatabaseIfEmpty, ensureDigitalTwinSync } = require('./config/seed');
+const { initSocket } = require('./sockets/socketManager');
+const { initSimulator } = require('./simulator/sensorSimulator');
+
+const authRoutes = require('./routes/authRoutes');
+const sensorRoutes = require('./routes/sensorRoutes');
+const workerRoutes = require('./routes/workerRoutes');
+const rfidRoutes = require('./routes/rfidRoutes');
+const alertRoutes = require('./routes/alertRoutes');
+const mineRoutes = require('./routes/mineRoutes');
+const controlRoutes = require('./routes/controlRoutes');
+const simulationRoutes = require('./routes/simulationRoutes');
+const reportRoutes = require('./routes/reportRoutes');
+const deviceRoutes = require('./routes/deviceRoutes');
+const digitalTwinRoutes = require('./routes/digitalTwinRoutes');
+const operationsRoutes = require('./routes/operationsRoutes');
+
+const app = express();
+const server = http.createServer(app);
+
+app.use(helmet({ crossOriginResourcePolicy: false }));
+app.use(
+  cors({
+    origin: [
+      process.env.CORS_ORIGIN || 'http://localhost:5173',
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+      'https://wokwi.com',
+    ],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-device-id', 'x-device-key'],
+    credentials: true,
+  })
+);
+app.use(express.json({ limit: '1mb' }));
+app.use(morgan('dev'));
+
+// Health endpoint
+app.get('/api/health', (req, res) => {
+  res.json({
+    status: 'OK',
+    service: 'Mine Twin Backend API',
+    databaseMode: getDatabaseMode(),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// API Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/sensors', sensorRoutes);
+app.use('/api/workers', workerRoutes);
+app.use('/api/rfid', rfidRoutes);
+app.use('/api/alerts', alertRoutes);
+app.use('/api/mine', mineRoutes);
+app.use('/api/controls', controlRoutes);
+app.use('/api/simulation', simulationRoutes);
+app.use('/api/reports', reportRoutes);
+app.use('/api/devices', deviceRoutes);
+app.use('/api/digital-twin', digitalTwinRoutes);
+app.use('/api/operations', operationsRoutes);
+
+// 404 handler
+app.use((req, res) => {
+  res.status(404).json({ error: `Route not found: ${req.method} ${req.originalUrl}` });
+});
+
+// Error handler
+app.use((err, req, res, _next) => {
+  console.error('[API Error]', err);
+  res.status(err.status || 500).json({
+    error: err.message || 'Internal server error',
+  });
+});
+
+const PORT = Number(process.env.PORT) || 5000;
+
+async function startServer() {
+  try {
+    await connectDatabase();
+    await seedDatabaseIfEmpty();
+    await ensureDigitalTwinSync();
+    initSocket(server);
+    await initSimulator();
+
+    server.listen(PORT, () => {
+      console.log(`[Server] Mine Twin Backend running on http://localhost:${PORT}`);
+    });
+  } catch (err) {
+    console.error('[Startup Error]', err);
+    process.exit(1);
+  }
+}
+
+startServer();
