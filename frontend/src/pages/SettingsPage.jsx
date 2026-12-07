@@ -156,8 +156,8 @@ export default function SettingsPage() {
             onClick={() => setActiveTab(id)}
             className={`px-4 py-2 rounded-lg text-xs font-medium flex items-center gap-2 border transition-colors ${
               activeTab === id
-                ? 'bg-[#2563EB] border-[#2563EB] text-white shadow-sm'
-                : 'bg-white border-[#E2E8F0] text-[#475569] hover:text-[#0F172A] hover:bg-[#EFF6FF]'
+                ? 'bg-[#18181B] border-[#18181B] text-white shadow-sm'
+                : 'bg-white border-[#E4E4E7] text-[#52525B] hover:text-[#09090B] hover:bg-[#FAFAFA]'
             }`}
           >
             <Icon className="h-4 w-4" />
@@ -194,8 +194,8 @@ export default function SettingsPage() {
                   onClick={() => handleScenario(sc)}
                   className={`p-2.5 rounded-lg border text-xs font-medium transition-colors ${
                     simStatus?.scenario === sc
-                      ? 'bg-[#2563EB] border-[#2563EB] text-white shadow-sm'
-                      : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0F172A] hover:bg-[#EFF6FF]'
+                      ? 'bg-[#18181B] border-[#18181B] text-white shadow-sm'
+                      : 'bg-[#FAFAFA] border-[#E4E4E7] text-[#09090B] hover:bg-[#F4F4F5]'
                   }`}
                 >
                   {sc.replace('_', ' ')}
@@ -284,8 +284,8 @@ export default function SettingsPage() {
                       onClick={() => handleSwitchMode(m)}
                       className={`px-3 py-1.5 rounded-md font-mono font-semibold border transition-colors ${
                         (settings?.dataMode || mineStatus?.dataMode) === m
-                          ? 'bg-[#2563EB] border-[#2563EB] text-white shadow-sm'
-                          : 'bg-white border-[#E2E8F0] text-[#475569] hover:bg-[#EFF6FF]'
+                          ? 'bg-[#18181B] border-[#18181B] text-white shadow-sm'
+                          : 'bg-white border-[#E4E4E7] text-[#52525B] hover:bg-[#FAFAFA]'
                       }`}
                     >
                       {m}

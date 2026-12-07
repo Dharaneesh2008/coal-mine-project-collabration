@@ -3,7 +3,7 @@ import { CheckCircle2, ClipboardList, Clock, Plus, Trash2 } from 'lucide-react';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { useAuth } from '../contexts/AuthContext';
-import { canDeleteOperationTask } from '../utils/roleConfig';
+import { hasPerm } from '../utils/roleConfig';
 import StatusBadge from './StatusBadge';
 
 export default function OperationsTaskPanel({
@@ -18,6 +18,9 @@ export default function OperationsTaskPanel({
 }) {
   const { user } = useAuth();
   const { operations, refreshAll } = useMine();
+  const canCreateEntry = allowCreate && hasPerm(user, 'alerts', 'create');
+  const canEditEntry = hasPerm(user, 'alerts', 'edit');
+  const canDeleteEntry = hasPerm(user, 'alerts', 'delete');
   const [newTitle, setNewTitle] = useState('');
   const [newZone, setNewZone] = useState('ZONE-A');
   const [newPriority, setNewPriority] = useState('MEDIUM');
@@ -75,17 +78,17 @@ export default function OperationsTaskPanel({
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
-            <ClipboardList className="h-4 w-4 text-[#2563EB]" />
+            <ClipboardList className="h-4 w-4 text-[#09090B]" />
             <span>{title}</span>
           </h2>
-          {subtitle && <p className="text-xs text-[#64748B] mt-0.5">{subtitle}</p>}
+          {subtitle && <p className="text-xs text-[#71717A] mt-0.5">{subtitle}</p>}
         </div>
-        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#F1F5F9] border border-[#E2E8F0] text-[#475569]">
+        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#F4F4F5] border border-[#E4E4E7] text-[#52525B]">
           {filtered.filter((t) => t.status !== 'COMPLETED').length} Open
         </span>
       </div>
 
-      {allowCreate && (
+      {canCreateEntry && (
         <form onSubmit={handleCreate} className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2.5">
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
             <input
@@ -186,15 +189,15 @@ export default function OperationsTaskPanel({
                   </span>
 
                   <div className="flex items-center gap-1.5">
-                    {task.status === 'OPEN' && (
+                    {canEditEntry && task.status === 'OPEN' && (
                       <button
                         onClick={() => handleUpdateStatus(task.taskId, 'IN_PROGRESS')}
-                        className="px-2.5 py-1 rounded bg-white hover:bg-[#EFF6FF] border border-[#E2E8F0] text-[#2563EB] font-medium flex items-center gap-1"
+                        className="px-2.5 py-1 rounded bg-white hover:bg-[#F4F4F5] border border-[#E4E4E7] text-[#09090B] font-medium flex items-center gap-1"
                       >
                         <Clock className="h-3 w-3" /> Start
                       </button>
                     )}
-                    {task.status !== 'COMPLETED' && (
+                    {canEditEntry && task.status !== 'COMPLETED' && (
                       <button
                         onClick={() => handleUpdateStatus(task.taskId, 'COMPLETED')}
                         className="px-2.5 py-1 rounded bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#A7F3D0] text-[#15803D] font-medium flex items-center gap-1"
@@ -202,7 +205,7 @@ export default function OperationsTaskPanel({
                         <CheckCircle2 className="h-3 w-3" /> Mark Done
                       </button>
                     )}
-                    {canDeleteOperationTask(user?.role, task) && (
+                    {canDeleteEntry && (
                       <button
                         onClick={() => handleDeleteTask(task.taskId)}
                         className="p-1.5 rounded bg-white hover:bg-[#FEF2F2] border border-[#E2E8F0] text-[#DC2626]"

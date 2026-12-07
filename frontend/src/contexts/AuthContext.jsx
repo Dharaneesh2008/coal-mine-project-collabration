@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
+import { getSocket } from '../services/socket';
 
 const AuthContext = createContext(null);
 
@@ -37,6 +38,19 @@ export function AuthProvider({ children }) {
     verifySession();
   }, [verifySession]);
 
+  useEffect(() => {
+    const socket = getSocket();
+    const onRbacUpdated = () => {
+      if (localStorage.getItem('minetwin_token')) {
+        verifySession();
+      }
+    };
+    socket.on('rbac:updated', onRbacUpdated);
+    return () => {
+      socket.off('rbac:updated', onRbacUpdated);
+    };
+  }, [verifySession]);
+
   const login = async (email, password) => {
     const { data } = await api.post('/auth/login', { email, password });
     localStorage.setItem('minetwin_token', data.token);
@@ -57,7 +71,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, isAuthenticated: !!user }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser: verifySession, isAuthenticated: !!user }}>
       {children}
     </AuthContext.Provider>
   );

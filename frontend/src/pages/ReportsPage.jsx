@@ -3,7 +3,7 @@ import { AlertTriangle, Calendar, Download, FileSpreadsheet, Printer, Radio, Use
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { useAuth } from '../contexts/AuthContext';
-import { ROLES } from '../utils/roleConfig';
+import { hasPerm } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import FilterBar from '../components/FilterBar';
@@ -13,7 +13,10 @@ import StatusBadge from '../components/StatusBadge';
 export default function ReportsPage() {
   const { user } = useAuth();
   const { sensors, alerts, workers } = useMine();
-  const isSuperAdmin = user?.role === ROLES.SUPER_ADMIN;
+  const canExport = hasPerm(user, 'reports', 'export');
+  const canViewWorkers = hasPerm(user, 'workers', 'view');
+  const canViewEquipment = hasPerm(user, 'equipment', 'view');
+  const showFullOperationalTabs = canViewWorkers || canViewEquipment;
 
   const [reportTab, setReportTab] = useState('sensors');
   const [zoneId, setZoneId] = useState('ALL');
@@ -22,9 +25,9 @@ export default function ReportsPage() {
   const [equipment, setEquipment] = useState([]);
 
   useEffect(() => {
-    if (!isSuperAdmin) return;
+    if (!canViewEquipment) return;
     api.get('/digital-twin/equipment').then(({ data }) => setEquipment(data.equipment || [])).catch(() => {});
-  }, [isSuperAdmin]);
+  }, [canViewEquipment]);
 
   const downloadCsvString = (filename, csvContent) => {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -78,55 +81,52 @@ export default function ReportsPage() {
   const filteredWorkers = workers.filter((w) => zoneId === 'ALL' || w.assignedZoneId === zoneId);
   const filteredEquipment = equipment.filter((e) => zoneId === 'ALL' || e.zoneId === zoneId);
 
-  const tabs = isSuperAdmin
-    ? [
-        { id: 'sensors', label: 'Sensor Reports' },
-        { id: 'alerts', label: 'Alert Reports' },
-        { id: 'workers', label: 'Worker Activity Reports' },
-        { id: 'equipment', label: 'Equipment Reports' },
-      ]
-    : [
-        { id: 'sensors', label: 'Gas Sensor Compliance' },
-        { id: 'alerts', label: 'Incident Resolution Log' },
-      ];
+  const tabs = [
+    { id: 'sensors', label: 'Sensor Compliance' },
+    { id: 'alerts', label: 'Incident Log' },
+    ...(canViewWorkers ? [{ id: 'workers', label: 'Worker Activity Reports' }] : []),
+    ...(canViewEquipment ? [{ id: 'equipment', label: 'Equipment Reports' }] : []),
+  ];
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title={isSuperAdmin ? 'Reports & Platform Exports' : 'Statutory Safety Compliance Reports'}
+        title={showFullOperationalTabs ? 'Reports & Platform Exports' : 'Statutory Safety Compliance Reports'}
         subtitle={
-          isSuperAdmin
-            ? 'Generate downloadable CSV reports across sensors, alerts, workforce, and equipment'
-            : 'Export atmospheric gas telemetry and incident resolution logs for regulatory safety audits'
+          showFullOperationalTabs
+            ? 'Review approved telemetry, incident, workforce & equipment archives'
+            : 'Inspect atmospheric gas telemetry and incident resolution logs'
         }
         actions={
-          <>
-            <button
-              onClick={() => {
-                if (reportTab === 'sensors') handleBackendExport('readings');
-                else if (reportTab === 'alerts') handleBackendExport('alerts');
-                else if (reportTab === 'workers') handleWorkersExport();
-                else handleEquipmentExport();
-              }}
-              className="mono-btn-primary px-4 py-2 text-xs flex items-center gap-1.5"
-            >
-              <Download className="h-3.5 w-3.5" /> Export Current CSV
-            </button>
-            <button onClick={() => window.print()} className="mono-btn-secondary px-4 py-2 text-xs flex items-center gap-1.5">
-              <Printer className="h-3.5 w-3.5" /> Print Summary
-            </button>
-          </>
+          canExport ? (
+            <>
+              <button
+                onClick={() => {
+                  if (reportTab === 'sensors') handleBackendExport('readings');
+                  else if (reportTab === 'alerts') handleBackendExport('alerts');
+                  else if (reportTab === 'workers') handleWorkersExport();
+                  else handleEquipmentExport();
+                }}
+                className="mono-btn-primary px-4 py-2 text-xs flex items-center gap-1.5"
+              >
+                <Download className="h-3.5 w-3.5" /> Export Current CSV
+              </button>
+              <button onClick={() => window.print()} className="mono-btn-secondary px-4 py-2 text-xs flex items-center gap-1.5">
+                <Printer className="h-3.5 w-3.5" /> Print Summary
+              </button>
+            </>
+          ) : null
         }
       />
 
-      <div className={`grid grid-cols-1 sm:grid-cols-2 ${isSuperAdmin ? 'lg:grid-cols-4' : ''} gap-4`}>
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${showFullOperationalTabs ? 'lg:grid-cols-4' : ''} gap-4`}>
         <MetricCard title="Sensor Nodes" value={filteredSensors.length} subtitle="Telemetry report rows" icon={Radio} tone="info" onClick={() => setReportTab('sensors')} />
         <MetricCard title="Incident Records" value={filteredAlerts.length} subtitle="Alerts & resolutions" icon={AlertTriangle} tone="warning" onClick={() => setReportTab('alerts')} />
-        {isSuperAdmin && (
-          <>
-            <MetricCard title="Workforce Records" value={filteredWorkers.length} subtitle="RFID checkpoint statuses" icon={Users} tone="cyan" onClick={() => setReportTab('workers')} />
-            <MetricCard title="Equipment Assets" value={filteredEquipment.length} subtitle="Fans, vehicles & gates" icon={Wrench} tone="neutral" onClick={() => setReportTab('equipment')} />
-          </>
+        {canViewWorkers && (
+          <MetricCard title="Workforce Records" value={filteredWorkers.length} subtitle="RFID checkpoint statuses" icon={Users} tone="cyan" onClick={() => setReportTab('workers')} />
+        )}
+        {canViewEquipment && (
+          <MetricCard title="Equipment Assets" value={filteredEquipment.length} subtitle="Fans, vehicles & gates" icon={Wrench} tone="neutral" onClick={() => setReportTab('equipment')} />
         )}
       </div>
 
@@ -137,7 +137,7 @@ export default function ReportsPage() {
               key={t.id}
               onClick={() => setReportTab(t.id)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                reportTab === t.id ? 'bg-[#2563EB] text-white shadow-sm' : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:text-[#0F172A]'
+                reportTab === t.id ? 'bg-[#18181B] text-white shadow-sm' : 'bg-[#FAFAFA] text-[#52525B] border border-[#E4E4E7] hover:text-[#09090B]'
               }`}
             >
               {t.label}
@@ -190,7 +190,7 @@ export default function ReportsPage() {
         />
       )}
 
-      {isSuperAdmin && reportTab === 'workers' && (
+      {canViewWorkers && reportTab === 'workers' && (
         <DataTable
           keyField="workerId"
           data={filteredWorkers}
@@ -205,7 +205,7 @@ export default function ReportsPage() {
         />
       )}
 
-      {isSuperAdmin && reportTab === 'equipment' && (
+      {canViewEquipment && reportTab === 'equipment' && (
         <DataTable
           keyField="equipmentId"
           data={filteredEquipment}
@@ -222,9 +222,9 @@ export default function ReportsPage() {
 
       <div className="text-xs text-[#64748B] flex items-center gap-1.5">
         <FileSpreadsheet className="h-3.5 w-3.5 text-[#0F172A]" />
-        {isSuperAdmin
-          ? 'Reports reflect persisted MongoDB demonstration telemetry and operational logs across all systems.'
-          : 'Scoped exclusively to Safety Officer statutory telemetry & hazard compliance archives.'}
+        {showFullOperationalTabs
+          ? 'Reports reflect persisted MongoDB telemetry and operational records authorized for your role.'
+          : 'Scoped to authorized safety telemetry & hazard compliance archives.'}
       </div>
     </div>
   );

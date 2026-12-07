@@ -18,7 +18,7 @@ export default function LiveStatusIndicator({ connected, mode = 'SIMULATION', co
         {!compact && <span>{connected ? 'Live Stream' : 'Reconnecting'}</span>}
       </span>
 
-      <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-[#0F172A] border border-[#334155] text-[#38BDF8]">
+      <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-[#09090B] border border-[#27272A] text-white">
         {mode === 'HARDWARE' ? 'HARDWARE / WOKWI' : `${mode} MODE`}
       </span>
     </div>

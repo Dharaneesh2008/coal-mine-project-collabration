@@ -122,8 +122,8 @@ export default function ShiftRfidLogPage() {
         title="RFID Portal Gate Log"
         subtitle="Dispatch underground shift portal check-ins/check-outs and inspect discrete RC522 gate scans"
         badge={
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-md border bg-[#FFFBEB] text-[#B45309] border-[#FDE68A] text-xs font-semibold">
-            SUPERVISOR EXCLUSIVE
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-md border bg-[#18181B] text-white border-[#18181B] text-xs font-mono font-semibold">
+            RFID GATE CONTROL
           </span>
         }
         actions={
@@ -134,16 +134,16 @@ export default function ShiftRfidLogPage() {
       />
 
       {feedback && (
-        <div className="p-3.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1D4ED8] flex items-center justify-between">
+        <div className="p-3.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="hover:text-[#0F172A] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="hover:text-[#09090B] ml-4">✕</button>
         </div>
       )}
 
       {/* Manual Gate Checkpoint Scan */}
       <form onSubmit={handleDispatchScan} className="mono-card p-5 space-y-3">
-        <h2 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
-          <QrCode className="h-4 w-4 text-[#2563EB]" /> Record Portal RFID Scan
+        <h2 className="text-sm font-semibold text-[#09090B] flex items-center gap-2">
+          <QrCode className="h-4 w-4 text-[#09090B]" /> Record Portal RFID Scan
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <select

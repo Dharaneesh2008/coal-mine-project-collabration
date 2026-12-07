@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArrowUpRight } from 'lucide-react';
 
 const TONE_MAP = {
   critical: {
@@ -12,24 +13,24 @@ const TONE_MAP = {
     accent: 'border-t-2 border-t-[#D97706]',
   },
   success: {
-    value: 'text-[#16A34A]',
-    iconWrap: 'bg-[#ECFDF5] border-[#A7F3D0] text-[#16A34A]',
+    value: 'text-[#15803D]',
+    iconWrap: 'bg-[#ECFDF5] border-[#A7F3D0] text-[#15803D]',
     accent: 'border-t-2 border-t-[#16A34A]',
   },
   info: {
-    value: 'text-[#0F172A]',
-    iconWrap: 'bg-[#EFF6FF] border-[#BFDBFE] text-[#2563EB]',
-    accent: 'border-t-2 border-t-[#2563EB]',
+    value: 'text-[#09090B]',
+    iconWrap: 'bg-[#18181B] border-[#18181B] text-white',
+    accent: 'border-t-2 border-t-[#18181B]',
   },
   cyan: {
-    value: 'text-[#0F172A]',
-    iconWrap: 'bg-[#ECFEFF] border-[#A5F3FC] text-[#0891B2]',
+    value: 'text-[#09090B]',
+    iconWrap: 'bg-[#ECFEFF] border-[#A5F3FC] text-[#0E7490]',
     accent: 'border-t-2 border-t-[#0891B2]',
   },
   neutral: {
-    value: 'text-[#0F172A]',
-    iconWrap: 'bg-[#F8FAFC] border-[#E2E8F0] text-[#334155]',
-    accent: 'border-t-2 border-t-[#CBD5E1]',
+    value: 'text-[#09090B]',
+    iconWrap: 'bg-[#FAFAFA] border-[#E4E4E7] text-[#18181B]',
+    accent: 'border-t-2 border-t-[#E4E4E7]',
   },
 };
 
@@ -39,14 +40,14 @@ export default function MetricCard({ title, value, subtitle, icon: Icon, tone = 
   return (
     <div
       onClick={onClick}
-      className={`mono-card p-5 flex flex-col justify-between min-h-[122px] transition-all duration-150 ${styles.accent} ${
-        onClick ? 'cursor-pointer hover:-translate-y-0.5 hover:border-[#CBD5E1] hover:shadow-md' : ''
+      className={`mono-card p-4 sm:p-5 flex flex-col justify-between min-h-[120px] transition-all duration-150 ${styles.accent} ${
+        onClick ? 'cursor-pointer hover:-translate-y-0.5 hover:border-[#A1A1AA] hover:shadow-md group' : ''
       }`}
     >
       <div className="flex items-start justify-between gap-3">
-        <span className="text-[13px] font-medium text-[#475569] leading-snug">{title}</span>
+        <span className="text-[12.5px] font-medium text-[#52525B] leading-snug">{title}</span>
         {Icon && (
-          <div className={`p-2 rounded-lg border shrink-0 ${styles.iconWrap}`}>
+          <div className={`p-2 rounded-lg border shrink-0 transition-transform ${styles.iconWrap} ${onClick ? 'group-hover:scale-105' : ''}`}>
             <Icon className="h-4 w-4" />
           </div>
         )}
@@ -54,7 +55,14 @@ export default function MetricCard({ title, value, subtitle, icon: Icon, tone = 
       <div className={`text-2xl font-semibold font-mono tabular-nums tracking-tight mt-2.5 ${styles.value}`}>
         {value}
       </div>
-      {subtitle && <div className="text-xs text-[#64748B] mt-1.5 truncate">{subtitle}</div>}
+      {subtitle && (
+        <div className="flex items-center justify-between gap-2 mt-1.5">
+          <span className="text-[11.5px] text-[#71717A] truncate">{subtitle}</span>
+          {onClick && (
+            <ArrowUpRight className="h-3.5 w-3.5 text-[#A1A1AA] group-hover:text-[#09090B] shrink-0 transition-colors" />
+          )}
+        </div>
+      )}
     </div>
   );
 }

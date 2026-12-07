@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, AlertTriangle, CheckCircle2, ExternalLink, Info, LayoutGrid, Radio, Table2 } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, Edit3, ExternalLink, Info, LayoutGrid, Plus, Radio, Table2, Trash2, X } from 'lucide-react';
 import {
   ResponsiveContainer,
   LineChart,
@@ -13,7 +13,7 @@ import {
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { useAuth } from '../contexts/AuthContext';
-import { canControlSimulator } from '../utils/roleConfig';
+import { hasPerm } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import FilterBar from '../components/FilterBar';
@@ -21,14 +21,19 @@ import SearchBar from '../components/SearchBar';
 import SensorCard from '../components/SensorCard';
 import DataTable from '../components/DataTable';
 import DetailDrawer from '../components/DetailDrawer';
+import ConfirmDialog from '../components/ConfirmDialog';
 import StatusBadge from '../components/StatusBadge';
 import ChartPanel from '../components/ChartPanel';
 import { openExternalSimulator } from '../utils/externalSimulator';
 
 export default function SensorsPage() {
   const { user } = useAuth();
-  const { sensors, mineStatus } = useMine();
-  const allowSimTools = canControlSimulator(user?.role);
+  const { sensors, mineStatus, refreshAll } = useMine();
+  const allowSimTools = hasPerm(user, 'settings', 'manage');
+  const canCreateSensor = hasPerm(user, 'sensors', 'create');
+  const canEditSensor = hasPerm(user, 'sensors', 'edit');
+  const canDeleteSensor = hasPerm(user, 'sensors', 'delete');
+  const canManageHw = hasPerm(user, 'integrations', 'view');
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [zoneFilter, setZoneFilter] = useState('ALL');
@@ -37,6 +42,114 @@ export default function SensorsPage() {
   const [selectedSensorId, setSelectedSensorId] = useState('SENSOR-001');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [history, setHistory] = useState([]);
+  const [sensorFeedback, setSensorFeedback] = useState('');
+  const [showSensorModal, setShowSensorModal] = useState(false);
+  const [editingSensor, setEditingSensor] = useState(null);
+  const [deleteSensorId, setDeleteSensorId] = useState(null);
+  const [sensorForm, setSensorForm] = useState({
+    sensorId: '',
+    name: '',
+    category: 'METHANE',
+    hardwareModel: 'MQ-4',
+    zoneId: 'ZONE-A',
+    locationLabel: '',
+    warningThreshold: 800,
+    criticalThreshold: 1200,
+    slope: 1,
+    intercept: 0,
+    baselineAdc: 150,
+    deviceId: 'ESP32-WOKWI-01',
+    connectionStatus: 'ONLINE',
+  });
+
+  const openCreateSensor = () => {
+    setEditingSensor(null);
+    setSensorForm({
+      sensorId: '',
+      name: '',
+      category: 'METHANE',
+      hardwareModel: 'MQ-4',
+      zoneId: 'ZONE-A',
+      locationLabel: 'Drift Intake',
+      warningThreshold: 800,
+      criticalThreshold: 1200,
+      slope: 1,
+      intercept: 0,
+      baselineAdc: 150,
+      deviceId: 'ESP32-WOKWI-01',
+      connectionStatus: 'ONLINE',
+    });
+    setShowSensorModal(true);
+  };
+
+  const openEditSensor = (s) => {
+    setEditingSensor(s);
+    setSensorForm({
+      sensorId: s.sensorId,
+      name: s.name || '',
+      category: s.category || 'METHANE',
+      hardwareModel: s.hardwareModel || 'MQ-4',
+      zoneId: s.zoneId || 'ZONE-A',
+      locationLabel: s.location?.label || '',
+      warningThreshold: s.thresholds?.warning ?? 800,
+      criticalThreshold: s.thresholds?.critical ?? 1200,
+      slope: s.calibration?.slope ?? 1,
+      intercept: s.calibration?.intercept ?? 0,
+      baselineAdc: s.calibration?.baselineAdc ?? 150,
+      deviceId: s.deviceId || 'ESP32-WOKWI-01',
+      connectionStatus: s.connectionStatus || 'ONLINE',
+    });
+    setShowSensorModal(true);
+  };
+
+  const handleSaveSensor = async (e) => {
+    e.preventDefault();
+    setSensorFeedback('');
+    const payload = {
+      sensorId: sensorForm.sensorId,
+      name: sensorForm.name,
+      category: sensorForm.category,
+      hardwareModel: sensorForm.hardwareModel,
+      zoneId: sensorForm.zoneId,
+      locationLabel: sensorForm.locationLabel,
+      warningThreshold: Number(sensorForm.warningThreshold),
+      criticalThreshold: Number(sensorForm.criticalThreshold),
+      deviceId: sensorForm.deviceId,
+      connectionStatus: sensorForm.connectionStatus,
+      calibration: {
+        slope: Number(sensorForm.slope),
+        intercept: Number(sensorForm.intercept),
+        baselineAdc: Number(sensorForm.baselineAdc),
+      },
+    };
+    try {
+      if (editingSensor) {
+        await api.put(`/sensors/${editingSensor.sensorId}`, payload);
+        setSensorFeedback(`Updated calibration & configuration for ${editingSensor.sensorId}.`);
+      } else {
+        await api.post('/sensors', payload);
+        setSensorFeedback(`Registered new sensor node ${sensorForm.sensorId.toUpperCase()}.`);
+      }
+      setShowSensorModal(false);
+      refreshAll();
+    } catch (err) {
+      setSensorFeedback(err.response?.data?.error || 'Failed to save sensor configuration.');
+    }
+  };
+
+  const handleConfirmDeleteSensor = async () => {
+    if (!deleteSensorId) return;
+    try {
+      await api.delete(`/sensors/${deleteSensorId}`);
+      setSensorFeedback(`Decommissioned sensor ${deleteSensorId}.`);
+      setDrawerOpen(false);
+      refreshAll();
+    } catch (err) {
+      setSensorFeedback(err.response?.data?.error || 'Failed to delete sensor.');
+    } finally {
+      setDeleteSensorId(null);
+    }
+  };
 
   const filtered = sensors.filter((s) => {
     if (categoryFilter !== 'ALL' && s.category !== categoryFilter) return false;
@@ -151,7 +264,29 @@ export default function SensorsPage() {
       key: 'status',
       header: 'Status',
       align: 'right',
-      render: (s) => <StatusBadge status={s.status} size="xs" />,
+      render: (s) => (
+        <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+          <StatusBadge status={s.status} size="xs" />
+          {canEditSensor && (
+            <button
+              onClick={() => openEditSensor(s)}
+              className="p-1 rounded border border-[#E4E4E7] hover:bg-[#F4F4F5] text-[#18181B]"
+              title="Calibrate / Edit Sensor"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {canDeleteSensor && (
+            <button
+              onClick={() => setDeleteSensorId(s.sensorId)}
+              className="p-1 rounded border border-[#FECACA] hover:bg-[#FEF2F2] text-[#DC2626]"
+              title="Delete Sensor"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -162,25 +297,34 @@ export default function SensorsPage() {
         subtitle="Real-time MQ-4, MQ-7, DHT22, and PMS5003 nodes across all underground mine zones"
         actions={
           <div className="flex items-center gap-2 flex-wrap">
-            {allowSimTools && (
-              <>
-                <button
-                  type="button"
-                  onClick={openExternalSimulator}
-                  className="mono-btn-primary px-3 py-2 text-xs flex items-center gap-1.5"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" /> Open Sensor Simulator
-                </button>
-                <Link to="/hardware" className="mono-btn-secondary px-3 py-2 text-xs flex items-center gap-1.5">
-                  <Radio className="h-3.5 w-3.5" /> Wokwi Gateway
-                </Link>
-              </>
+            {canCreateSensor && (
+              <button
+                type="button"
+                onClick={openCreateSensor}
+                className="mono-btn-primary px-3.5 py-2 text-xs flex items-center gap-1.5"
+              >
+                <Plus className="h-3.5 w-3.5" /> Register Sensor
+              </button>
             )}
-            <div className="flex items-center gap-1 bg-white border border-[#E2E8F0] rounded-lg p-1">
+            {allowSimTools && (
+              <button
+                type="button"
+                onClick={openExternalSimulator}
+                className="mono-btn-secondary px-3 py-2 text-xs flex items-center gap-1.5"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> Open Sensor Simulator
+              </button>
+            )}
+            {canManageHw && (
+              <Link to="/hardware" className="mono-btn-secondary px-3 py-2 text-xs flex items-center gap-1.5">
+                <Radio className="h-3.5 w-3.5" /> Wokwi Gateway
+              </Link>
+            )}
+            <div className="flex items-center gap-1 bg-white border border-[#E4E4E7] rounded-lg p-1">
               <button
                 onClick={() => setViewMode('grid')}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 ${
-                  viewMode === 'grid' ? 'bg-[#2563EB] text-white shadow-sm' : 'text-[#475569] hover:text-[#0F172A]'
+                  viewMode === 'grid' ? 'bg-[#18181B] text-white shadow-sm' : 'text-[#52525B] hover:text-[#09090B]'
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" /> Cards
@@ -188,7 +332,7 @@ export default function SensorsPage() {
               <button
                 onClick={() => setViewMode('table')}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 ${
-                  viewMode === 'table' ? 'bg-[#2563EB] text-white shadow-sm' : 'text-[#475569] hover:text-[#0F172A]'
+                  viewMode === 'table' ? 'bg-[#18181B] text-white shadow-sm' : 'text-[#52525B] hover:text-[#09090B]'
                 }`}
               >
                 <Table2 className="h-3.5 w-3.5" /> Table
@@ -205,21 +349,28 @@ export default function SensorsPage() {
         <MetricCard title="Active Data Source" value={hardwareNodes > 0 ? `${hardwareNodes} ESP32` : mineStatus?.dataMode || 'SIMULATION'} subtitle="Unified ingestion pipeline" icon={Activity} tone="cyan" />
       </div>
 
-      <div className="px-4 py-2.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E40AF] flex items-center justify-between gap-3">
+      <div className="px-4 py-2.5 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#27272A] flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Info className="h-4 w-4 text-[#2563EB] shrink-0" />
+          <Info className="h-4 w-4 text-[#09090B] shrink-0" />
           <span>
             {mineStatus?.dataMode === 'HARDWARE'
               ? 'Hardware/Wokwi Mode active: live gas values reflect real-time underground safety streams.'
               : 'Simulation pipeline active: monitoring gas compliance across all 5 mine sectors.'}
           </span>
         </div>
-        {allowSimTools && (
-          <Link to="/hardware" className="text-[#2563EB] font-semibold hover:underline shrink-0">
+        {canManageHw && (
+          <Link to="/hardware" className="text-[#18181B] font-semibold hover:underline shrink-0">
             Configure Wokwi →
           </Link>
         )}
       </div>
+
+      {sensorFeedback && (
+        <div className="p-3 rounded-lg bg-white border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
+          <span>{sensorFeedback}</span>
+          <button onClick={() => setSensorFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4">✕</button>
+        </div>
+      )}
 
       <FilterBar>
         <SearchBar value={search} onChange={setSearch} placeholder="Search sensor ID, name, model, or location..." />
@@ -348,9 +499,174 @@ export default function SensorsPage() {
                 </LineChart>
               </ResponsiveContainer>
             </div>
+
+            {(canEditSensor || canDeleteSensor) && (
+              <div className="flex items-center gap-2 pt-2 border-t border-[#E4E4E7]">
+                {canEditSensor && (
+                  <button
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      openEditSensor(activeSensor);
+                    }}
+                    className="mono-btn-primary flex-1 py-2 text-xs inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" /> Calibrate & Configure
+                  </button>
+                )}
+                {canDeleteSensor && (
+                  <button
+                    onClick={() => setDeleteSensorId(activeSensor.sensorId)}
+                    className="px-3.5 py-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] text-[#DC2626] text-xs font-medium"
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+            )}
           </>
         )}
       </DetailDrawer>
+
+      {showSensorModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveSensor} className="mono-card max-w-xl w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E4E4E7]">
+              <h3 className="text-base font-semibold text-[#09090B]">
+                {editingSensor ? `Calibrate & Configure ${editingSensor.sensorId}` : 'Register New Sensor Node'}
+              </h3>
+              <button type="button" onClick={() => setShowSensorModal(false)} className="text-[#71717A] hover:text-[#09090B]">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+              <div>
+                <label className="block text-[#52525B] mb-1">Sensor ID</label>
+                <input
+                  required
+                  disabled={Boolean(editingSensor)}
+                  value={sensorForm.sensorId}
+                  onChange={(e) => setSensorForm((f) => ({ ...f, sensorId: e.target.value }))}
+                  placeholder="SENSOR-009"
+                  className="mono-input w-full px-3 py-2 font-mono uppercase"
+                />
+              </div>
+              <div>
+                <label className="block text-[#52525B] mb-1">Sensor Name</label>
+                <input
+                  required
+                  value={sensorForm.name}
+                  onChange={(e) => setSensorForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="East Seam Methane Node"
+                  className="mono-input w-full px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-[#52525B] mb-1">Category</label>
+                <select
+                  disabled={Boolean(editingSensor)}
+                  value={sensorForm.category}
+                  onChange={(e) => setSensorForm((f) => ({ ...f, category: e.target.value }))}
+                  className="mono-input w-full px-3 py-2"
+                >
+                  <option value="METHANE">METHANE (CH4)</option>
+                  <option value="CO">CO (Carbon Monoxide)</option>
+                  <option value="TEMPERATURE">TEMPERATURE</option>
+                  <option value="HUMIDITY">HUMIDITY</option>
+                  <option value="DUST">DUST (PM2.5)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[#52525B] mb-1">Mine Zone</label>
+                <select
+                  value={sensorForm.zoneId}
+                  onChange={(e) => setSensorForm((f) => ({ ...f, zoneId: e.target.value }))}
+                  className="mono-input w-full px-3 py-2 font-mono"
+                >
+                  <option value="ZONE-A">ZONE-A</option>
+                  <option value="ZONE-B">ZONE-B</option>
+                  <option value="ZONE-C">ZONE-C</option>
+                  <option value="ZONE-D">ZONE-D</option>
+                  <option value="ZONE-E">ZONE-E</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[#52525B] mb-1">Hardware Model</label>
+                <input
+                  value={sensorForm.hardwareModel}
+                  onChange={(e) => setSensorForm((f) => ({ ...f, hardwareModel: e.target.value }))}
+                  className="mono-input w-full px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-[#52525B] mb-1">Bound Device ID</label>
+                <input
+                  value={sensorForm.deviceId}
+                  onChange={(e) => setSensorForm((f) => ({ ...f, deviceId: e.target.value }))}
+                  className="mono-input w-full px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[#52525B] mb-1">Warning Threshold</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={sensorForm.warningThreshold}
+                  onChange={(e) => setSensorForm((f) => ({ ...f, warningThreshold: e.target.value }))}
+                  className="mono-input w-full px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[#52525B] mb-1">Critical Threshold</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={sensorForm.criticalThreshold}
+                  onChange={(e) => setSensorForm((f) => ({ ...f, criticalThreshold: e.target.value }))}
+                  className="mono-input w-full px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[#52525B] mb-1">Calibration Slope</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={sensorForm.slope}
+                  onChange={(e) => setSensorForm((f) => ({ ...f, slope: e.target.value }))}
+                  className="mono-input w-full px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[#52525B] mb-1">Calibration Intercept</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={sensorForm.intercept}
+                  onChange={(e) => setSensorForm((f) => ({ ...f, intercept: e.target.value }))}
+                  className="mono-input w-full px-3 py-2 font-mono"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#E4E4E7]">
+              <button type="button" onClick={() => setShowSensorModal(false)} className="mono-btn-secondary px-4 py-2 text-xs">
+                Cancel
+              </button>
+              <button type="submit" className="mono-btn-primary px-4 py-2 text-xs">
+                {editingSensor ? 'Save Calibration' : 'Register Sensor'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(deleteSensorId)}
+        title="Delete Sensor Node"
+        message={`Remove sensor ${deleteSensorId} from active monitoring? Historical archives remain preserved.`}
+        confirmText="Delete Sensor"
+        danger
+        onConfirm={handleConfirmDeleteSensor}
+        onCancel={() => setDeleteSensorId(null)}
+      />
     </div>
   );
 }

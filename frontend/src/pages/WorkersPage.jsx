@@ -3,7 +3,7 @@ import { HardHat, Plus, QrCode, Trash2, Edit2, Info, Users, UserCheck, UserX, Al
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { useAuth } from '../contexts/AuthContext';
-import { canDeleteWorkers, canRfidDispatch } from '../utils/roleConfig';
+import { hasPerm } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import FilterBar from '../components/FilterBar';
@@ -16,8 +16,10 @@ import StatusBadge from '../components/StatusBadge';
 export default function WorkersPage() {
   const { user } = useAuth();
   const { workers, refreshAll } = useMine();
-  const allowDelete = canDeleteWorkers(user?.role);
-  const allowRfid = canRfidDispatch(user?.role);
+  const allowCreate = hasPerm(user, 'workers', 'create');
+  const allowEdit = hasPerm(user, 'workers', 'edit');
+  const allowDelete = hasPerm(user, 'workers', 'delete');
+  const allowRfid = hasPerm(user, 'workers', 'edit');
   const [search, setSearch] = useState('');
   const [zoneFilter, setZoneFilter] = useState('ALL');
   const [presenceFilter, setPresenceFilter] = useState('ALL');
@@ -163,30 +165,32 @@ export default function WorkersPage() {
           {allowRfid && (
             <button
               onClick={() => handleRfidScan(w, w.isInsideMine ? 'EXIT' : 'ENTRY')}
-              className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#E2E8F0] text-[#0F172A]"
+              className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#FAFAFA] hover:bg-[#18181B] hover:text-white border border-[#E4E4E7] text-[#09090B] transition-colors"
             >
               <QrCode className="h-3 w-3 inline mr-1" />
               {w.isInsideMine ? 'Check Out' : 'Check In'}
             </button>
           )}
-          <button
-            onClick={() => {
-              setEditingId(w.workerId);
-              setForm({
-                workerId: w.workerId,
-                name: w.name,
-                rfidUid: w.rfidUid,
-                designation: w.designation,
-                assignedZoneId: w.assignedZoneId,
-                contactPhone: w.contactPhone,
-              });
-              setShowForm(true);
-            }}
-            className="p-1.5 rounded-md bg-white hover:bg-[#EFF6FF] border border-[#E2E8F0] text-[#0F172A]"
-            title="Edit worker"
-          >
-            <Edit2 className="h-3.5 w-3.5" />
-          </button>
+          {allowEdit && (
+            <button
+              onClick={() => {
+                setEditingId(w.workerId);
+                setForm({
+                  workerId: w.workerId,
+                  name: w.name,
+                  rfidUid: w.rfidUid,
+                  designation: w.designation,
+                  assignedZoneId: w.assignedZoneId,
+                  contactPhone: w.contactPhone,
+                });
+                setShowForm(true);
+              }}
+              className="p-1.5 rounded-md bg-white hover:bg-[#F4F4F5] border border-[#E4E4E7] text-[#09090B]"
+              title="Edit worker"
+            >
+              <Edit2 className="h-3.5 w-3.5" />
+            </button>
+          )}
           {allowDelete && (
             <button
               onClick={() => setDeleteTargetId(w.workerId)}
@@ -207,15 +211,17 @@ export default function WorkersPage() {
         title="Worker Monitoring"
         subtitle="Discrete RC522 RFID checkpoint entry/exit logs and personnel safety registry"
         actions={
-          <button
-            onClick={() => {
-              setEditingId(null);
-              setShowForm(true);
-            }}
-            className="mono-btn-primary px-4 py-2 text-xs flex items-center gap-1.5"
-          >
-            <Plus className="h-4 w-4" /> Register Worker
-          </button>
+          allowCreate && (
+            <button
+              onClick={() => {
+                setEditingId(null);
+                setShowForm(true);
+              }}
+              className="mono-btn-primary px-4 py-2 text-xs flex items-center gap-1.5"
+            >
+              <Plus className="h-4 w-4" /> Register Worker
+            </button>
+          )
         }
       />
 
@@ -226,8 +232,8 @@ export default function WorkersPage() {
         <MetricCard title="Requiring Attention" value={attentionCount} subtitle="Located in warning/critical zones" icon={AlertTriangle} tone={attentionCount > 0 ? 'warning' : 'neutral'} />
       </div>
 
-      <div className="px-4 py-2.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E40AF] flex items-center gap-2">
-        <Info className="h-4 w-4 shrink-0 text-[#2563EB]" />
+      <div className="px-4 py-2.5 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#27272A] flex items-center gap-2">
+        <Info className="h-4 w-4 shrink-0 text-[#09090B]" />
         <span>
           Pre-loaded personnel records are fictional demonstration entries. RFID checkpoints record discrete entry/exit portal scans — they do not provide continuous GPS tracking.
         </span>
@@ -327,7 +333,7 @@ export default function WorkersPage() {
                   <div className="text-[11px] text-[#64748B] truncate">{ev.checkpointName} • {ev.zoneId}</div>
                 </div>
                 <div className="text-right shrink-0">
-                  <span className="px-2 py-0.5 rounded bg-[#EFF6FF] border border-[#BFDBFE] font-mono text-[10px] text-[#1D4ED8] font-medium">
+                  <span className="px-2 py-0.5 rounded bg-[#F4F4F5] border border-[#E4E4E7] font-mono text-[10px] text-[#09090B] font-medium">
                     {ev.action}
                   </span>
                   <div className="text-[10px] font-mono text-[#64748B] mt-1">

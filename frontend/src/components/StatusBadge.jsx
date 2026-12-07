@@ -14,9 +14,9 @@ const STYLES = {
   MALFUNCTION: 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]',
   CRITICAL: 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]',
   ACTIVE: 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]',
-  OFFLINE: 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1]',
-  OUTSIDE: 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1]',
-  OFF: 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1]',
+  OFFLINE: 'bg-[#F4F4F5] text-[#52525B] border-[#D4D4D8]',
+  OUTSIDE: 'bg-[#F4F4F5] text-[#52525B] border-[#D4D4D8]',
+  OFF: 'bg-[#F4F4F5] text-[#52525B] border-[#D4D4D8]',
 };
 
 export default function StatusBadge({ status, label, size = 'sm' }) {

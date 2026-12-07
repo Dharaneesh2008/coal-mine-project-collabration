@@ -1,10 +1,40 @@
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const Role = require('../models/Role');
 const Device = require('../models/Device');
+const { mergePermissions, hasPermission, getDefaultRoleDefinition } = require('../utils/rbacConfig');
+const { logAudit } = require('../services/auditService');
 
 function getJwtSecret() {
   return process.env.JWT_SECRET || 'mine_twin_dev_jwt_secret_change_in_production_2026';
+}
+
+async function resolveUserAuthContext(user) {
+  let roleDoc = await Role.findOne({ name: user.role });
+  if (!roleDoc && user.roleId) {
+    roleDoc = await Role.findById(user.roleId);
+  }
+  const fallbackDef = getDefaultRoleDefinition(user.role);
+  const isSuperAdmin = Boolean(roleDoc?.isSuperAdmin || user.role === 'Super Admin');
+  const roleActive = roleDoc ? roleDoc.isActive !== false : true;
+  const effectivePermissions = mergePermissions(
+    roleDoc?.permissions || fallbackDef?.permissions || {},
+    user.customPermissions || null,
+    isSuperAdmin
+  );
+  const rawZones = Array.isArray(user.assignedZones) && user.assignedZones.length > 0 ? user.assignedZones : ['ALL'];
+  const zoneScoped = !isSuperAdmin && (roleDoc?.defaultZoneScope === 'ASSIGNED' || (!rawZones.includes('ALL') && rawZones.length > 0));
+  const allowedZones = isSuperAdmin || rawZones.includes('ALL') ? ['ALL'] : rawZones;
+
+  return {
+    roleDoc,
+    roleActive,
+    isSuperAdmin,
+    effectivePermissions,
+    zoneScoped,
+    allowedZones,
+  };
 }
 
 async function authenticateJWT(req, res, next) {
@@ -17,14 +47,74 @@ async function authenticateJWT(req, res, next) {
   try {
     const decoded = jwt.verify(token, getJwtSecret());
     const user = await User.findById(decoded.sub);
-    if (!user || !user.isActive) {
-      return res.status(401).json({ error: 'User account inactive or not found.' });
+    if (!user || !user.isActive || user.status === 'INACTIVE' || user.status === 'SUSPENDED') {
+      return res.status(401).json({ error: 'User account inactive, suspended, or not found.' });
     }
+
+    const ctx = await resolveUserAuthContext(user);
+    if (!ctx.roleActive) {
+      return res.status(403).json({ error: `Role "${user.role}" is currently deactivated.` });
+    }
+
     req.user = user;
+    req.roleDoc = ctx.roleDoc;
+    req.isSuperAdmin = ctx.isSuperAdmin;
+    req.effectivePermissions = ctx.effectivePermissions;
+    req.zoneScoped = ctx.zoneScoped;
+    req.allowedZones = ctx.allowedZones;
     next();
-  } catch (err) {
+  } catch {
     return res.status(401).json({ error: 'Invalid or expired authentication token.' });
   }
+}
+
+function authorizePermission(moduleKey, action) {
+  return async (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    if (req.isSuperAdmin || hasPermission(req.effectivePermissions, moduleKey, action)) {
+      return next();
+    }
+
+    await logAudit(req, {
+      action: 'ACCESS_DENIED',
+      module: moduleKey,
+      recordId: req.params?.id || req.params?.zoneId || null,
+      status: 'FAILURE',
+      details: `Blocked ${req.method} ${req.originalUrl} — missing ${moduleKey}:${action}`,
+    });
+
+    return res.status(403).json({
+      error: `Permission denied: your role (${req.user.role}) lacks "${moduleKey}:${action}" permission.`,
+      requiredPermission: `${moduleKey}:${action}`,
+    });
+  };
+}
+
+function authorizeAnyPermission(checks) {
+  return async (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    if (req.isSuperAdmin) return next();
+    for (const [mod, act] of checks) {
+      if (hasPermission(req.effectivePermissions, mod, act)) return next();
+    }
+
+    const summary = checks.map(([m, a]) => `${m}:${a}`).join(' OR ');
+    await logAudit(req, {
+      action: 'ACCESS_DENIED',
+      module: checks[0]?.[0] || 'auth',
+      recordId: req.params?.id || null,
+      status: 'FAILURE',
+      details: `Blocked ${req.method} ${req.originalUrl} — requires ${summary}`,
+    });
+
+    return res.status(403).json({
+      error: `Permission denied: requires ${summary}.`,
+    });
+  };
 }
 
 function authorizeRoles(...allowedRoles) {
@@ -32,13 +122,38 @@ function authorizeRoles(...allowedRoles) {
     if (!req.user) {
       return res.status(401).json({ error: 'Authentication required.' });
     }
-    if (!allowedRoles.includes(req.user.role)) {
-      return res.status(403).json({
-        error: `Access denied. Required role: ${allowedRoles.join(' or ')}.`,
-      });
+    if (req.isSuperAdmin || allowedRoles.includes(req.user.role)) {
+      return next();
     }
-    next();
+    return res.status(403).json({
+      error: `Access denied. Required role: ${allowedRoles.join(' or ')}.`,
+    });
   };
+}
+
+function canAccessZone(req, zoneId) {
+  if (!req || req.isSuperAdmin || !req.zoneScoped) return true;
+  if (!req.allowedZones || req.allowedZones.includes('ALL')) return true;
+  if (!zoneId || zoneId === 'ALL') return false;
+  return req.allowedZones.includes(zoneId);
+}
+
+function applyZoneFilter(req, filter = {}, requestedZone = null, fieldName = 'zoneId') {
+  if (req.isSuperAdmin || !req.zoneScoped || req.allowedZones.includes('ALL')) {
+    if (requestedZone && requestedZone !== 'ALL') filter[fieldName] = requestedZone;
+    return { allowed: true, filter };
+  }
+
+  if (requestedZone && requestedZone !== 'ALL') {
+    if (!req.allowedZones.includes(requestedZone)) {
+      return { allowed: false, filter };
+    }
+    filter[fieldName] = requestedZone;
+    return { allowed: true, filter };
+  }
+
+  filter[fieldName] = { $in: req.allowedZones };
+  return { allowed: true, filter };
 }
 
 async function authenticateDeviceOrAdmin(req, res, next) {
@@ -58,13 +173,17 @@ async function authenticateDeviceOrAdmin(req, res, next) {
     return next();
   }
 
-  // Fallback to admin JWT for manual/simulator testing via REST
   return authenticateJWT(req, res, next);
 }
 
 module.exports = {
   getJwtSecret,
+  resolveUserAuthContext,
   authenticateJWT,
+  authorizePermission,
+  authorizeAnyPermission,
   authorizeRoles,
+  canAccessZone,
+  applyZoneFilter,
   authenticateDeviceOrAdmin,
 };

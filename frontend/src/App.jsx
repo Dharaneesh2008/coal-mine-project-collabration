@@ -4,9 +4,13 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { MineProvider } from './contexts/MineContext';
 import DashboardLayout from './layouts/DashboardLayout';
 import LoginPage from './pages/LoginPage';
+import SuperAdminDashboardPage from './pages/SuperAdminDashboardPage';
 import OverviewPage from './pages/OverviewPage';
 import DigitalTwinPage from './pages/DigitalTwinPage';
+import ZonesPage from './pages/ZonesPage';
 import UsersPage from './pages/UsersPage';
+import RolesPage from './pages/RolesPage';
+import AuditLogsPage from './pages/AuditLogsPage';
 import SensorsPage from './pages/SensorsPage';
 import WorkersPage from './pages/WorkersPage';
 import EquipmentPage from './pages/EquipmentPage';
@@ -20,22 +24,30 @@ import SensorSimulatorPage from './pages/SensorSimulatorPage';
 import MineAdminModulePage from './pages/MineAdminModulePage';
 import SafetyOfficerModulePage from './pages/SafetyOfficerModulePage';
 import MineSupervisorModulePage from './pages/MineSupervisorModulePage';
+import WorkerPortalPage from './pages/WorkerPortalPage';
+import IotEngineerDashboardPage from './pages/IotEngineerDashboardPage';
 import ShiftRfidLogPage from './pages/ShiftRfidLogPage';
-import { ROLES } from './utils/roleConfig';
+import AccessDeniedPage from './pages/AccessDeniedPage';
+import { hasAnyPerm, hasPerm, isSuperAdminUser, isWorkerRole, ROLES } from './utils/roleConfig';
 
 function RoleHomePage() {
   const { user } = useAuth();
-  if (user?.role === ROLES.MINE_ADMIN) return <MineAdminModulePage />;
+  if (isSuperAdminUser(user)) return <SuperAdminDashboardPage />;
+  if (isWorkerRole(user)) return <WorkerPortalPage />;
+  if (user?.role === ROLES.MINE_MANAGER) return <OverviewPage />;
   if (user?.role === ROLES.SAFETY_OFFICER) return <SafetyOfficerModulePage />;
   if (user?.role === ROLES.MINE_SUPERVISOR) return <MineSupervisorModulePage />;
-  return <OverviewPage />;
+  if (user?.role === ROLES.IOT_ENGINEER) return <IotEngineerDashboardPage />;
+  if (user?.role === ROLES.AUDITOR) return <OverviewPage />;
+  if (hasPerm(user, 'dashboard', 'view')) return <OverviewPage />;
+  return <AccessDeniedPage requiredPermission="dashboard:view" title="No Dashboard Access" />;
 }
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated, loading } = useAuth();
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F1F5F9] flex items-center justify-center text-[#0F172A] text-sm font-medium">
+      <div className="min-h-screen bg-[#F4F4F5] flex items-center justify-center text-[#09090B] text-sm font-medium">
         Loading SMART MINE Digital Twin Monitor...
       </div>
     );
@@ -43,11 +55,31 @@ function ProtectedRoute({ children }) {
   return isAuthenticated ? children : <Navigate to="/login" replace />;
 }
 
-function RoleRoute({ allowedRoles, children }) {
+function PermissionRoute({ moduleKey, action = 'view', anyOf = null, allowWorker = false, children }) {
   const { user } = useAuth();
-  if (!user?.role || !allowedRoles.includes(user.role)) {
-    return <Navigate to="/" replace />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (isSuperAdminUser(user)) return children;
+
+  if (isWorkerRole(user) && !allowWorker) {
+    const explicitlyGranted = moduleKey
+      ? user.customPermissions?.[moduleKey]?.[action] === true
+      : false;
+    if (!explicitlyGranted) {
+      return <AccessDeniedPage requiredPermission={moduleKey ? `${moduleKey}:${action}` : 'authorized:module'} />;
+    }
   }
+
+  const allowed = anyOf
+    ? hasAnyPerm(user, anyOf)
+    : hasPerm(user, moduleKey, action);
+
+  if (!allowed) {
+    const label = anyOf
+      ? anyOf.map(([m, a]) => `${m}:${a}`).join(' OR ')
+      : `${moduleKey}:${action}`;
+    return <AccessDeniedPage requiredPermission={label} />;
+  }
+
   return children;
 }
 
@@ -55,7 +87,13 @@ function SimulatorAccessGuard({ children }) {
   const { isAuthenticated, user, loading } = useAuth();
   if (loading) return null;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
-  if (user?.role !== ROLES.SUPER_ADMIN) return <Navigate to="/" replace />;
+  if (!hasPerm(user, 'settings', 'manage')) {
+    return (
+      <div className="min-h-screen bg-[#F4F4F5]">
+        <AccessDeniedPage requiredPermission="settings:manage" title="Simulator Access Restricted" />
+      </div>
+    );
+  }
   return children;
 }
 
@@ -84,131 +122,174 @@ export default function App() {
             >
               <Route index element={<RoleHomePage />} />
 
-              {/* Super Admin Exclusive Platform & Module Inspector Routes */}
+              <Route
+                path="overview"
+                element={
+                  <PermissionRoute anyOf={[['dashboard', 'view'], ['mineZones', 'view']]}>
+                    <OverviewPage />
+                  </PermissionRoute>
+                }
+              />
               <Route
                 path="digital-twin"
                 element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
+                  <PermissionRoute moduleKey="digitalTwin" action="view">
                     <DigitalTwinPage />
-                  </RoleRoute>
+                  </PermissionRoute>
                 }
               />
               <Route
-                path="users"
+                path="zones"
                 element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
-                    <UsersPage />
-                  </RoleRoute>
+                  <PermissionRoute moduleKey="mineZones" action="view">
+                    <ZonesPage />
+                  </PermissionRoute>
                 }
               />
               <Route
-                path="analytics"
+                path="sensors"
                 element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
-                    <AnalyticsPage />
-                  </RoleRoute>
+                  <PermissionRoute moduleKey="sensors" action="view">
+                    <SensorsPage />
+                  </PermissionRoute>
                 }
               />
-              <Route
-                path="settings"
-                element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
-                    <SettingsPage />
-                  </RoleRoute>
-                }
-              />
-              <Route
-                path="admin-module"
-                element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
-                    <MineAdminModulePage />
-                  </RoleRoute>
-                }
-              />
-              <Route
-                path="safety-module"
-                element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
-                    <SafetyOfficerModulePage />
-                  </RoleRoute>
-                }
-              />
-              <Route
-                path="supervisor-module"
-                element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
-                    <MineSupervisorModulePage />
-                  </RoleRoute>
-                }
-              />
-
-              {/* Mine Administrator (+ Super Admin All Access) */}
               <Route
                 path="workers"
                 element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN, ROLES.MINE_ADMIN]}>
+                  <PermissionRoute moduleKey="workers" action="view">
                     <WorkersPage />
-                  </RoleRoute>
+                  </PermissionRoute>
                 }
               />
               <Route
                 path="equipment"
                 element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN, ROLES.MINE_ADMIN]}>
+                  <PermissionRoute moduleKey="equipment" action="view">
                     <EquipmentPage />
-                  </RoleRoute>
-                }
-              />
-              <Route
-                path="hardware"
-                element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN, ROLES.MINE_ADMIN]}>
-                    <HardwarePage />
-                  </RoleRoute>
-                }
-              />
-
-              {/* Safety Officer (+ Super Admin All Access) */}
-              <Route
-                path="sensors"
-                element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN, ROLES.SAFETY_OFFICER]}>
-                    <SensorsPage />
-                  </RoleRoute>
+                  </PermissionRoute>
                 }
               />
               <Route
                 path="alerts"
                 element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN, ROLES.SAFETY_OFFICER]}>
+                  <PermissionRoute moduleKey="alerts" action="view" allowWorker>
                     <AlertsPage />
-                  </RoleRoute>
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="shift-log"
+                element={
+                  <PermissionRoute moduleKey="workers" action="edit">
+                    <ShiftRfidLogPage />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="analytics"
+                element={
+                  <PermissionRoute moduleKey="analytics" action="view">
+                    <AnalyticsPage />
+                  </PermissionRoute>
                 }
               />
               <Route
                 path="history"
                 element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN, ROLES.SAFETY_OFFICER]}>
+                  <PermissionRoute moduleKey="analytics" action="view">
                     <HistoryPage />
-                  </RoleRoute>
+                  </PermissionRoute>
                 }
               />
               <Route
                 path="reports"
                 element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN, ROLES.SAFETY_OFFICER]}>
+                  <PermissionRoute moduleKey="reports" action="view">
                     <ReportsPage />
-                  </RoleRoute>
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="hardware"
+                element={
+                  <PermissionRoute moduleKey="integrations" action="view">
+                    <HardwarePage />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="users"
+                element={
+                  <PermissionRoute moduleKey="users" action="view">
+                    <UsersPage />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="roles"
+                element={
+                  <PermissionRoute moduleKey="roles" action="view">
+                    <RolesPage />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="audit-logs"
+                element={
+                  <PermissionRoute moduleKey="auditLogs" action="view">
+                    <AuditLogsPage />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="settings"
+                element={
+                  <PermissionRoute moduleKey="settings" action="view">
+                    <SettingsPage />
+                  </PermissionRoute>
                 }
               />
 
-              {/* Mine Supervisor (+ Super Admin All Access) */}
+              {/* Role Module Shortcuts (Super Admin or Authorized Role) */}
               <Route
-                path="shift-log"
+                path="admin-module"
                 element={
-                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN, ROLES.MINE_SUPERVISOR]}>
-                    <ShiftRfidLogPage />
-                  </RoleRoute>
+                  <PermissionRoute anyOf={[['users', 'view'], ['mineZones', 'manage']]}>
+                    <MineAdminModulePage />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="safety-module"
+                element={
+                  <PermissionRoute moduleKey="alerts" action="view">
+                    <SafetyOfficerModulePage />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="supervisor-module"
+                element={
+                  <PermissionRoute moduleKey="mineZones" action="view">
+                    <MineSupervisorModulePage />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="iot-module"
+                element={
+                  <PermissionRoute moduleKey="sensors" action="manage">
+                    <IotEngineerDashboardPage />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="worker-portal"
+                element={
+                  <PermissionRoute anyOf={[['dashboard', 'view'], ['users', 'manage']]} allowWorker>
+                    <WorkerPortalPage />
+                  </PermissionRoute>
                 }
               />
             </Route>

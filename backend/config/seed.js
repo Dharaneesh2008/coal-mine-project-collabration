@@ -11,6 +11,9 @@ const Device = require('../models/Device');
 const SystemSetting = require('../models/SystemSetting');
 const OperationalTask = require('../models/OperationalTask');
 const Equipment = require('../models/Equipment');
+const Role = require('../models/Role');
+const AuditLog = require('../models/AuditLog');
+const { DEFAULT_ROLE_DEFINITIONS } = require('../utils/rbacConfig');
 const { reconcileActiveAlertsWithSensors } = require('../services/hazardEngine');
 
 async function seedDatabaseIfEmpty() {
@@ -33,7 +36,7 @@ async function seedDatabaseIfEmpty() {
     hardwareCommandLock: true,
   });
 
-  // 2. Demo Admin Users (4 roles)
+  // 2. Demo Users (safely migrated & expanded across all 7 RBAC roles in ensureDigitalTwinSync)
   const demoPasswordHash = await bcrypt.hash('MineTwin@2026', 10);
   await User.insertMany([
     {
@@ -43,14 +46,16 @@ async function seedDatabaseIfEmpty() {
       role: 'Super Admin',
       department: 'Executive Mine Control',
       badgeId: 'ADM-001',
+      assignedZones: ['ALL'],
     },
     {
       name: 'Ananya Sharma',
       email: 'admin@minetwin.local',
       passwordHash: demoPasswordHash,
-      role: 'Mine Administrator',
+      role: 'Mine Manager',
       department: 'Operations & Asset Management',
-      badgeId: 'ADM-002',
+      badgeId: 'MGR-002',
+      assignedZones: ['ALL'],
     },
     {
       name: 'Rajesh Kulkarni',
@@ -58,7 +63,8 @@ async function seedDatabaseIfEmpty() {
       passwordHash: demoPasswordHash,
       role: 'Safety Officer',
       department: 'Gas & Hazard Compliance',
-      badgeId: 'ADM-003',
+      badgeId: 'SAF-003',
+      assignedZones: ['ALL'],
     },
     {
       name: 'Mahesh Verma',
@@ -66,7 +72,8 @@ async function seedDatabaseIfEmpty() {
       passwordHash: demoPasswordHash,
       role: 'Mine Supervisor',
       department: 'Underground Shift Operations',
-      badgeId: 'ADM-004',
+      badgeId: 'SUP-004',
+      assignedZones: ['ZONE-A', 'ZONE-B'],
     },
   ]);
 
@@ -837,6 +844,114 @@ async function ensureDigitalTwinSync() {
   const reconciled = await reconcileActiveAlertsWithSensors();
   if (reconciled > 0) {
     console.log(`[Seed] Reconciled ${reconciled} stale alert(s) to match real-time sensor statuses.`);
+  }
+
+  // Ensure all 7 default RBAC roles exist without overwriting custom tweaks on restart
+  const roleMap = {};
+  for (const def of DEFAULT_ROLE_DEFINITIONS) {
+    let roleDoc = await Role.findOne({ name: def.name });
+    if (!roleDoc) {
+      roleDoc = await Role.create(def);
+    } else if (def.isSuperAdmin) {
+      roleDoc.isSuperAdmin = true;
+      roleDoc.isSystem = true;
+      roleDoc.isActive = true;
+      roleDoc.permissions = def.permissions;
+      await roleDoc.save();
+    }
+    roleMap[def.name] = roleDoc;
+  }
+
+  // Safely migrate existing users without deleting any records
+  await User.updateMany(
+    { role: 'Mine Administrator' },
+    { $set: { role: 'Mine Manager' } }
+  );
+
+  const allExistingUsers = await User.find();
+  for (const u of allExistingUsers) {
+    let changed = false;
+    const matchedRole = roleMap[u.role];
+    const wasFirstMigration = !u.roleId;
+    if (matchedRole && (!u.roleId || u.roleId.toString() !== matchedRole._id.toString())) {
+      u.roleId = matchedRole._id;
+      changed = true;
+    }
+    if (!u.status) {
+      u.status = u.isActive ? 'ACTIVE' : 'INACTIVE';
+      changed = true;
+    }
+    if (wasFirstMigration && u.role === 'Mine Supervisor' && (!u.assignedZones || u.assignedZones.length === 0 || (u.assignedZones.length === 1 && u.assignedZones[0] === 'ALL'))) {
+      u.assignedZones = ['ZONE-A', 'ZONE-B'];
+      changed = true;
+    }
+    if (!u.assignedZones || u.assignedZones.length === 0) {
+      u.assignedZones = ['ALL'];
+      changed = true;
+    }
+    if (changed) {
+      await u.save();
+    }
+  }
+
+  // Idempotently add remaining role accounts for all 7 roles if missing
+  const demoPasswordHash = await bcrypt.hash('MineTwin@2026', 10);
+  const additionalRoleUsers = [
+    {
+      name: 'Arjun Nair',
+      email: 'iot@minetwin.local',
+      passwordHash: demoPasswordHash,
+      role: 'Sensor / IoT Engineer',
+      department: 'Telemetry & ESP32 Hardware',
+      badgeId: 'IOT-005',
+      assignedZones: ['ALL'],
+    },
+    {
+      name: 'Aarav Patel',
+      email: 'worker@minetwin.local',
+      passwordHash: demoPasswordHash,
+      role: 'Worker',
+      department: 'East Seam Extraction',
+      badgeId: 'WRK-101',
+      assignedZones: ['ZONE-B'],
+      linkedWorkerId: 'WRK-101',
+    },
+    {
+      name: 'Meera Deshpande',
+      email: 'auditor@minetwin.local',
+      passwordHash: demoPasswordHash,
+      role: 'Auditor / Viewer',
+      department: 'Compliance & Safety Audit',
+      badgeId: 'AUD-007',
+      assignedZones: ['ALL'],
+    },
+  ];
+
+  for (const spec of additionalRoleUsers) {
+    const existing = await User.findOne({ email: spec.email });
+    if (!existing) {
+      await User.create({
+        ...spec,
+        roleId: roleMap[spec.role]?._id || null,
+        status: 'ACTIVE',
+        isActive: true,
+      });
+    }
+  }
+
+  const auditCount = await AuditLog.countDocuments();
+  if (auditCount === 0) {
+    await AuditLog.create({
+      auditId: `AUD-${Date.now().toString(36).toUpperCase()}-INIT`,
+      userId: 'SYSTEM',
+      username: 'System Initializer',
+      role: 'System',
+      action: 'SYSTEM_RBAC_INIT',
+      module: 'roles',
+      recordId: '7-ROLES',
+      status: 'SUCCESS',
+      details: 'Initialized 7 default RBAC roles and migrated existing operator accounts.',
+    });
   }
 }
 

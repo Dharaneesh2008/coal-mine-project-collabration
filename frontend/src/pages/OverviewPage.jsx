@@ -28,7 +28,9 @@ import {
 } from 'recharts';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
 import { useMine } from '../contexts/MineContext';
+import { hasPerm } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import StatusBadge from '../components/StatusBadge';
@@ -42,6 +44,10 @@ const METRIC_TABS = [
 ];
 
 export default function OverviewPage() {
+  const { user } = useAuth();
+  const canControlSim = hasPerm(user, 'settings', 'manage');
+  const canViewTwin = hasPerm(user, 'digitalTwin', 'view');
+  const canAckAlerts = hasPerm(user, 'alerts', 'edit');
   const navigate = useNavigate();
   const { mineStatus, sensors, zones, workers, alerts, simStatus, refreshAll } = useMine();
   const [trendData, setTrendData] = useState([]);
@@ -124,20 +130,24 @@ export default function OverviewPage() {
         badge={<StatusBadge status={mineStatusLabel} />}
         actions={
           <>
-            <button
-              type="button"
-              onClick={openExternalSimulator}
-              className="mono-btn-secondary px-3.5 py-2 text-xs flex items-center gap-1.5"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span>External Sensor Sim</span>
-            </button>
+            {canControlSim && (
+              <button
+                type="button"
+                onClick={openExternalSimulator}
+                className="mono-btn-secondary px-3.5 py-2 text-xs flex items-center gap-1.5"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>External Sensor Sim</span>
+              </button>
+            )}
             {mineStatus?.dataMode === 'HARDWARE' ? (
-              <Link to="/hardware" className="mono-btn-secondary px-3.5 py-2 text-xs flex items-center gap-1.5">
-                <Radio className="h-3.5 w-3.5" />
-                <span>Wokwi Connection</span>
-              </Link>
-            ) : (
+              hasPerm(user, 'integrations', 'view') && (
+                <Link to="/hardware" className="mono-btn-secondary px-3.5 py-2 text-xs flex items-center gap-1.5">
+                  <Radio className="h-3.5 w-3.5" />
+                  <span>Wokwi Connection</span>
+                </Link>
+              )
+            ) : canControlSim ? (
               <select
                 value={simStatus?.scenario || 'NORMAL'}
                 onChange={(e) => handleQuickScenario(e.target.value)}
@@ -149,11 +159,13 @@ export default function OverviewPage() {
                 <option value="HIGH_DUST">Scenario: High Dust</option>
                 <option value="VENTILATION_FAILURE">Scenario: Fan Fault</option>
               </select>
+            ) : null}
+            {canViewTwin && (
+              <Link to="/digital-twin" className="mono-btn-primary px-4 py-2 text-xs flex items-center gap-2">
+                <span>Full 3D Twin</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             )}
-            <Link to="/digital-twin" className="mono-btn-primary px-4 py-2 text-xs flex items-center gap-2">
-              <span>Full 3D Twin</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
           </>
         }
       />
@@ -215,11 +227,11 @@ export default function OverviewPage() {
         <div className="xl:col-span-8 mono-card p-5 flex flex-col justify-between gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
-                <MapPin className="h-4 w-4 text-[#2563EB]" />
+              <h2 className="text-sm font-semibold text-[#09090B] flex items-center gap-2">
+                <MapPin className="h-4 w-4 text-[#09090B]" />
                 <span>Mine Sector &amp; Zone Health Summary</span>
               </h2>
-              <p className="text-xs text-[#64748B] mt-0.5">
+              <p className="text-xs text-[#71717A] mt-0.5">
                 Live operational overview across all 5 monitored mining sectors
               </p>
             </div>
@@ -245,37 +257,37 @@ export default function OverviewPage() {
                 <div
                   key={z.zoneId}
                   onClick={() => navigate(`/digital-twin?zone=${z.zoneId}`)}
-                  className={`p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] hover:border-[#2563EB] hover:bg-[#EFF6FF]/40 transition-all cursor-pointer flex flex-col justify-between gap-3 ${borderAccent}`}
+                  className={`p-4 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] hover:border-[#09090B] hover:bg-white transition-all cursor-pointer flex flex-col justify-between gap-3 ${borderAccent}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-[11px] font-mono font-semibold text-[#2563EB]">{z.zoneId}</div>
-                      <h3 className="text-xs font-semibold text-[#0F172A] truncate mt-0.5">{z.name}</h3>
-                      <div className="text-[11px] text-[#64748B]">Depth -{z.depthMeters}m</div>
+                      <div className="text-[11px] font-mono font-semibold text-[#09090B]">{z.zoneId}</div>
+                      <h3 className="text-xs font-semibold text-[#09090B] truncate mt-0.5">{z.name}</h3>
+                      <div className="text-[11px] text-[#71717A]">Depth -{z.depthMeters}m</div>
                     </div>
                     <StatusBadge status={z.status} size="xs" />
                   </div>
 
                   <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                    <div className="p-2 rounded-lg bg-white border border-[#E2E8F0]">
-                      <div className="text-[#64748B]">Nodes</div>
-                      <div className="font-mono font-semibold text-[#0F172A]">
+                    <div className="p-2 rounded-lg bg-white border border-[#E4E4E7]">
+                      <div className="text-[#71717A]">Nodes</div>
+                      <div className="font-mono font-semibold text-[#09090B]">
                         {onlineInZone.length}/{zoneSensors.length}
                       </div>
                     </div>
-                    <div className="p-2 rounded-lg bg-white border border-[#E2E8F0]">
-                      <div className="text-[#64748B]">Fan</div>
+                    <div className="p-2 rounded-lg bg-white border border-[#E4E4E7]">
+                      <div className="text-[#71717A]">Fan</div>
                       <div className="font-mono font-semibold text-[#0891B2]">{z.fanSpeedPercent ?? 0}%</div>
                     </div>
-                    <div className="p-2 rounded-lg bg-white border border-[#E2E8F0]">
-                      <div className="text-[#64748B]">Crew</div>
-                      <div className="font-mono font-semibold text-[#0F172A]">{zoneWorkers}</div>
+                    <div className="p-2 rounded-lg bg-white border border-[#E4E4E7]">
+                      <div className="text-[#71717A]">Crew</div>
+                      <div className="font-mono font-semibold text-[#09090B]">{zoneWorkers}</div>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#E2E8F0] text-[#475569]">
+                  <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#E4E4E7] text-[#52525B]">
                     <span className="truncate">{z.buzzerActive ? 'Alarm Buzzer ACTIVE' : 'Buzzer Standby'}</span>
-                    <span className="font-semibold text-[#2563EB] shrink-0">Inspect 3D →</span>
+                    <span className="font-semibold text-[#09090B] shrink-0">Inspect 3D →</span>
                   </div>
                 </div>
               );
@@ -290,7 +302,7 @@ export default function OverviewPage() {
               <h2 className="text-sm font-semibold text-[#0F172A]">Live Alerts</h2>
               <p className="text-xs text-[#64748B] mt-0.5">{unresolvedAlerts.length} active or acknowledged</p>
             </div>
-            <Link to="/alerts" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            <Link to="/alerts" className="text-xs font-semibold text-[#09090B] hover:underline">
               View All →
             </Link>
           </div>
@@ -310,10 +322,10 @@ export default function OverviewPage() {
                   <p className="text-[11px] text-[#475569] line-clamp-2">{a.message}</p>
                   <div className="flex items-center justify-between pt-1 text-[11px] text-[#64748B]">
                     <span className="font-mono">{a.zoneId} • {new Date(a.createdAt).toLocaleTimeString()}</span>
-                    {a.status === 'ACTIVE' && (
+                    {a.status === 'ACTIVE' && canAckAlerts && (
                       <button
                         onClick={() => handleQuickAck(a.alertId)}
-                        className="font-semibold text-[#2563EB] hover:underline flex items-center gap-1"
+                        className="font-semibold text-[#09090B] hover:underline flex items-center gap-1"
                       >
                         <CheckCircle2 className="h-3 w-3" /> Acknowledge
                       </button>
@@ -334,15 +346,15 @@ export default function OverviewPage() {
               <h2 className="text-sm font-semibold text-[#0F172A]">Real-Time Trends</h2>
               <p className="text-xs text-[#64748B] mt-0.5">Live sensor history with warning threshold indicator</p>
             </div>
-            <div className="flex flex-wrap gap-1 bg-[#F1F5F9] p-1 rounded-lg border border-[#E2E8F0]">
+            <div className="flex flex-wrap gap-1 bg-[#F4F4F5] p-1 rounded-lg border border-[#E4E4E7]">
               {METRIC_TABS.map((tab) => (
                 <button
                   key={tab.id}
                   onClick={() => setActiveMetric(tab.id)}
                   className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                     activeMetric === tab.id
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-[#475569] hover:text-[#0F172A]'
+                      ? 'bg-[#18181B] text-white shadow-sm'
+                      : 'text-[#52525B] hover:text-[#09090B]'
                   }`}
                 >
                   {tab.label}
@@ -415,7 +427,7 @@ export default function OverviewPage() {
         <div className="xl:col-span-4 mono-card p-5 flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-sm font-semibold text-[#0F172A]">Sensor Overview</h2>
-            <Link to="/sensors" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            <Link to="/sensors" className="text-xs font-semibold text-[#09090B] hover:underline">
               All Sensors →
             </Link>
           </div>
@@ -449,19 +461,19 @@ export default function OverviewPage() {
               <h2 className="text-sm font-semibold text-[#0F172A]">Worker Status Summary</h2>
               <p className="text-xs text-[#64748B]">Discrete RFID portal entry &amp; exit logs</p>
             </div>
-            <Link to="/workers" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            <Link to="/workers" className="text-xs font-semibold text-[#09090B] hover:underline">
               Directory →
             </Link>
           </div>
 
           <div className="grid grid-cols-2 gap-3 mb-4">
-            <div className="p-3 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE]">
-              <div className="text-xs text-[#1D4ED8] font-medium">Underground</div>
-              <div className="text-xl font-mono font-semibold text-[#0F172A] mt-1">{kpis.workersInside}</div>
+            <div className="p-3 rounded-lg bg-[#09090B] text-white border border-[#27272A]">
+              <div className="text-xs text-[#A1A1AA] font-medium">Underground</div>
+              <div className="text-xl font-mono font-semibold text-white mt-1">{kpis.workersInside}</div>
             </div>
-            <div className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
-              <div className="text-xs text-[#64748B]">Surface / Outside</div>
-              <div className="text-xl font-mono font-semibold text-[#0F172A] mt-1">
+            <div className="p-3 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7]">
+              <div className="text-xs text-[#71717A]">Surface / Outside</div>
+              <div className="text-xl font-mono font-semibold text-[#09090B] mt-1">
                 {Math.max(0, kpis.totalWorkers - kpis.workersInside)}
               </div>
             </div>
@@ -491,7 +503,7 @@ export default function OverviewPage() {
               <h2 className="text-sm font-semibold text-[#0F172A]">Equipment Status</h2>
               <p className="text-xs text-[#64748B]">Ventilation fans &amp; heavy mining assets</p>
             </div>
-            <Link to="/equipment" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            <Link to="/equipment" className="text-xs font-semibold text-[#09090B] hover:underline">
               All Equipment →
             </Link>
           </div>

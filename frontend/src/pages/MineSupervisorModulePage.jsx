@@ -11,13 +11,20 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
 import { useMine } from '../contexts/MineContext';
+import { hasPerm } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import StatusBadge from '../components/StatusBadge';
 import OperationsTaskPanel from '../components/OperationsTaskPanel';
 
 export default function MineSupervisorModulePage() {
+  const { user } = useAuth();
+  const canRfid = hasPerm(user, 'workers', 'edit');
+  const canAck = hasPerm(user, 'alerts', 'edit');
+  const canEscalate = hasPerm(user, 'alerts', 'create');
+  const canManageFans = hasPerm(user, 'equipment', 'manage');
   const navigate = useNavigate();
   const { workers, zones, alerts, operations, refreshAll } = useMine();
   const [selectedZone, setSelectedZone] = useState('ALL');
@@ -117,9 +124,9 @@ export default function MineSupervisorModulePage() {
       />
 
       {feedback && (
-        <div className="p-3.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1D4ED8] flex items-center justify-between">
+        <div className="p-3.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="hover:text-[#0F172A] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="hover:text-[#09090B] ml-4">✕</button>
         </div>
       )}
 
@@ -168,13 +175,13 @@ export default function MineSupervisorModulePage() {
               </h2>
               <p className="text-xs text-[#64748B] mt-0.5">Filter by sector and toggle worker RFID portal check-in / check-out (HR fields restricted)</p>
             </div>
-            <div className="flex flex-wrap gap-1 bg-[#F1F5F9] p-1 rounded-lg border border-[#E2E8F0] text-[11px]">
+            <div className="flex flex-wrap gap-1 bg-[#F4F4F5] p-1 rounded-lg border border-[#E4E4E7] text-[11px]">
               {['ALL', ...zones.map((z) => z.zoneId)].map((zId) => (
                 <button
                   key={zId}
                   onClick={() => setSelectedZone(zId)}
                   className={`px-2.5 py-1 rounded-md font-mono font-medium transition-colors ${
-                    selectedZone === zId ? 'bg-[#2563EB] text-white' : 'text-[#475569] hover:text-[#0F172A]'
+                    selectedZone === zId ? 'bg-[#18181B] text-white' : 'text-[#52525B] hover:text-[#09090B]'
                   }`}
                 >
                   {zId}
@@ -202,16 +209,18 @@ export default function MineSupervisorModulePage() {
                     <span className="text-[10px] font-mono text-[#64748B] truncate">{w.rfidUid}</span>
                   </div>
                 </div>
-                <button
-                  onClick={() => handleRfidToggle(w)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium shrink-0 border transition-colors ${
-                    w.isInsideMine
-                      ? 'bg-white hover:bg-[#FEF2F2] border-[#CBD5E1] text-[#0F172A]'
-                      : 'bg-[#2563EB] hover:bg-[#1D4ED8] border-[#2563EB] text-white'
-                  }`}
-                >
-                  {w.isInsideMine ? 'Check Out' : 'Check In'}
-                </button>
+                {canRfid && (
+                  <button
+                    onClick={() => handleRfidToggle(w)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium shrink-0 border transition-colors ${
+                      w.isInsideMine
+                        ? 'bg-white hover:bg-[#FEF2F2] border-[#D4D4D8] text-[#09090B]'
+                        : 'bg-[#18181B] hover:bg-[#27272A] border-[#18181B] text-white'
+                    }`}
+                  >
+                    {w.isInsideMine ? 'Check Out' : 'Check In'}
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -252,7 +261,7 @@ export default function MineSupervisorModulePage() {
                       {a.zoneId} • {a.status}
                     </span>
                     <div className="flex items-center gap-1.5">
-                      {a.status === 'ACTIVE' && (
+                      {canAck && a.status === 'ACTIVE' && (
                         <button
                           onClick={() => handleAckAlert(a.alertId)}
                           className="mono-btn-secondary px-2.5 py-1 text-[11px] flex items-center gap-1"
@@ -260,15 +269,17 @@ export default function MineSupervisorModulePage() {
                           <CheckCircle2 className="h-3 w-3" /> Acknowledge
                         </button>
                       )}
-                      <button
-                        onClick={() => {
-                          setEscalatingAlert(a);
-                          setEscalationNotes(`Shift field verification needed in ${a.zoneId}: ${a.message}`);
-                        }}
-                        className="mono-btn-primary px-2.5 py-1 text-[11px] flex items-center gap-1"
-                      >
-                        <ArrowUpRight className="h-3 w-3" /> Escalate
-                      </button>
+                      {canEscalate && (
+                        <button
+                          onClick={() => {
+                            setEscalatingAlert(a);
+                            setEscalationNotes(`Shift field verification needed in ${a.zoneId}: ${a.message}`);
+                          }}
+                          className="mono-btn-primary px-2.5 py-1 text-[11px] flex items-center gap-1"
+                        >
+                          <ArrowUpRight className="h-3 w-3" /> Escalate
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -301,7 +312,7 @@ export default function MineSupervisorModulePage() {
               </h2>
               <p className="text-xs text-[#64748B] mt-0.5">Zone safety status and airflow control (siren drills restricted to Safety Officer)</p>
             </div>
-            <Link to="/shift-log" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            <Link to="/shift-log" className="text-xs font-semibold text-[#09090B] hover:underline">
               RFID History →
             </Link>
           </div>
@@ -311,7 +322,7 @@ export default function MineSupervisorModulePage() {
               <div key={z.zoneId} className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-semibold text-[#2563EB]">{z.zoneId}</span>
+                    <span className="text-xs font-mono font-semibold text-[#09090B]">{z.zoneId}</span>
                     <span className="text-xs font-semibold text-[#0F172A]">{z.name}</span>
                     <StatusBadge status={z.status} size="xs" />
                   </div>
@@ -319,12 +330,14 @@ export default function MineSupervisorModulePage() {
                     Checked-In Crew: <strong className="font-mono text-[#0F172A]">{z.activeWorkersCount ?? 0}</strong> • Fan Airflow: <strong className="font-mono text-[#0891B2]">{z.fanSpeedPercent ?? 0}%</strong>
                   </div>
                 </div>
-                <button
-                  onClick={() => handleFanToggle(z)}
-                  className="mono-btn-secondary px-3 py-1.5 text-xs shrink-0"
-                >
-                  {z.ventilationActive ? 'Fan Idle (25%)' : 'Boost Fan (100%)'}
-                </button>
+                {canManageFans && (
+                  <button
+                    onClick={() => handleFanToggle(z)}
+                    className="mono-btn-secondary px-3 py-1.5 text-xs shrink-0"
+                  >
+                    {z.ventilationActive ? 'Fan Idle (25%)' : 'Boost Fan (100%)'}
+                  </button>
+                )}
               </div>
             ))}
           </div>

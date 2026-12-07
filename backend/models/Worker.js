@@ -22,6 +22,29 @@ const workerSchema = new mongoose.Schema(
       z: { type: Number, default: 0 },
     },
     lastScanTime: { type: Date, default: null },
+    safetyInstructions: {
+      type: [String],
+      default: [
+        'Carry calibrated self-rescuer unit and Cap Lamp before underground portal entry.',
+        'Scan personal RC522 RFID badge at every zone checkpoint transition.',
+        'Evacuate immediately to refuge chamber if CH4 >= 1500 ppm or evacuation siren sounds.',
+      ],
+    },
+    trainingRecords: {
+      type: [
+        {
+          title: { type: String, required: true },
+          status: { type: String, enum: ['VALID', 'DUE_SOON', 'EXPIRED'], default: 'VALID' },
+          completedDate: { type: String, default: '2026-08-15' },
+          expiresDate: { type: String, default: '2027-08-15' },
+        },
+      ],
+      default: [
+        { title: 'Underground Gas & Self-Rescuer Drill', status: 'VALID', completedDate: '2026-08-15', expiresDate: '2027-08-15' },
+        { title: 'DGMS Emergency Evacuation Certification', status: 'VALID', completedDate: '2026-09-02', expiresDate: '2027-09-02' },
+        { title: 'RFID Checkpoint & Lockout-Tagout Refresher', status: 'VALID', completedDate: '2026-10-10', expiresDate: '2027-10-10' },
+      ],
+    },
     isDemo: { type: Boolean, default: false },
   },
   { timestamps: true }

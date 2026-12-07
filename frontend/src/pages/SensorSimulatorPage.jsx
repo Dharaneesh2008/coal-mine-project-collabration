@@ -415,11 +415,11 @@ export default function SensorSimulatorPage() {
   const overallStatus = anyCritical ? 'CRITICAL' : anyWarning ? 'WARNING' : 'NORMAL';
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] text-[#0F172A]">
-      {/* Deep Steel Navy Command Header */}
-      <header className="sticky top-0 z-30 bg-[#0F172A] text-white border-b border-[#1E293B] px-4 sm:px-6 h-16 flex items-center justify-between gap-4 shadow-sm">
+    <div className="min-h-screen bg-[#F4F4F5] text-[#09090B]">
+      {/* Black Monochrome Command Header */}
+      <header className="sticky top-0 z-30 bg-[#09090B] text-white border-b border-[#27272A] px-4 sm:px-6 h-16 flex items-center justify-between gap-4 shadow-sm">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-[#2563EB] to-[#0891B2] text-white flex items-center justify-center shrink-0 shadow-sm">
+          <div className="h-9 w-9 rounded-lg bg-white text-[#09090B] flex items-center justify-center shrink-0 shadow-sm">
             <Sliders className="h-4 w-4" />
           </div>
           <div className="min-w-0">
@@ -427,7 +427,7 @@ export default function SensorSimulatorPage() {
               <h1 className="text-sm font-semibold tracking-tight truncate">
                 SMART MINE — External Sensor Simulator
               </h1>
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#1E293B] border border-[#334155] text-[10px] font-mono text-[#CBD5E1]">
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#18181B] border border-[#27272A] text-[10px] font-mono text-[#E4E4E7]">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
                     socketConnected ? 'bg-[#16A34A]' : 'bg-[#D97706]'
@@ -459,8 +459,8 @@ export default function SensorSimulatorPage() {
             onClick={() => setStreaming((v) => !v)}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors flex items-center gap-1.5 ${
               streaming
-                ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
-                : 'bg-[#1E293B] border-[#334155] text-white hover:bg-[#334155]'
+                ? 'bg-white text-[#09090B] border-white shadow-sm'
+                : 'bg-[#18181B] border-[#27272A] text-white hover:bg-[#27272A]'
             }`}
           >
             {streaming ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
@@ -469,7 +469,7 @@ export default function SensorSimulatorPage() {
 
           <Link
             to="/"
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1E293B] hover:bg-[#334155] border border-[#334155] text-xs font-medium text-[#F8FAFC]"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#18181B] hover:bg-[#27272A] border border-[#27272A] text-xs font-medium text-[#FAFAFA]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Dashboard</span>
@@ -508,11 +508,11 @@ export default function SensorSimulatorPage() {
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
           <div className="xl:col-span-8 mono-card p-4 flex flex-col justify-between gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 bg-[#F1F5F9] p-1 rounded-lg border border-[#E2E8F0] text-xs">
+              <div className="flex items-center gap-1.5 bg-[#F4F4F5] p-1 rounded-lg border border-[#E4E4E7] text-xs">
                 <button
                   onClick={() => setViewMode('channels')}
                   className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
-                    viewMode === 'channels' ? 'bg-[#2563EB] text-white shadow-sm' : 'text-[#475569] hover:text-[#0F172A]'
+                    viewMode === 'channels' ? 'bg-[#18181B] text-white shadow-sm' : 'text-[#52525B] hover:text-[#09090B]'
                   }`}
                 >
                   6 Channel Controls (Mine / Zone)
@@ -520,7 +520,7 @@ export default function SensorSimulatorPage() {
                 <button
                   onClick={() => setViewMode('sensors')}
                   className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
-                    viewMode === 'sensors' ? 'bg-[#2563EB] text-white shadow-sm' : 'text-[#475569] hover:text-[#0F172A]'
+                    viewMode === 'sensors' ? 'bg-[#18181B] text-white shadow-sm' : 'text-[#52525B] hover:text-[#09090B]'
                   }`}
                 >
                   Individual Nodes ({sensors.length})

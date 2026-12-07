@@ -10,13 +10,19 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
 import { useMine } from '../contexts/MineContext';
+import { hasPerm } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import StatusBadge from '../components/StatusBadge';
 import OperationsTaskPanel from '../components/OperationsTaskPanel';
 
 export default function MineAdminModulePage() {
+  const { user } = useAuth();
+  const canManageHw = hasPerm(user, 'integrations', 'create');
+  const canDeleteHw = hasPerm(user, 'integrations', 'delete');
+  const canManageFans = hasPerm(user, 'equipment', 'manage');
   const navigate = useNavigate();
   const { zones, workers, operations, mineStatus, refreshAll } = useMine();
   const [devices, setDevices] = useState([]);
@@ -83,11 +89,11 @@ export default function MineAdminModulePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Mine Administrator — Operations & Asset Control"
-        subtitle="Manage field workforce HR registry, machinery fleet, ESP32 hardware provisioning, and maintenance work orders"
+        title="Mine Manager — Operational Command"
+        subtitle="Manage field workforce, machinery fleet, operational zone assignments, and maintenance work orders"
         badge={
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-md border bg-[#ECFEFF] text-[#0E7490] border-[#A5F3FC] text-xs font-semibold">
-            MINE ADMIN MODULE
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-md border bg-[#09090B] text-white border-[#27272A] text-xs font-semibold">
+            MINE MANAGER
           </span>
         }
         actions={
@@ -103,9 +109,9 @@ export default function MineAdminModulePage() {
       />
 
       {feedback && (
-        <div className="p-3.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1D4ED8] flex items-center justify-between">
+        <div className="p-3.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="hover:text-[#0F172A] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="hover:text-[#09090B] ml-4">✕</button>
         </div>
       )}
 
@@ -201,9 +207,11 @@ export default function MineAdminModulePage() {
                 ))}
               </select>
             </div>
-            <button type="submit" className="mono-btn-primary w-full py-2 text-xs flex items-center justify-center gap-1.5">
-              <Plus className="h-3.5 w-3.5" /> Provision Hardware Device
-            </button>
+            {canManageHw && (
+              <button type="submit" className="mono-btn-primary w-full py-2 text-xs flex items-center justify-center gap-1.5">
+                <Plus className="h-3.5 w-3.5" /> Provision Hardware Device
+              </button>
+            )}
           </form>
 
           {deviceMsg && (
@@ -221,7 +229,7 @@ export default function MineAdminModulePage() {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <StatusBadge status={d.status === 'ONLINE' ? 'ONLINE' : 'OFFLINE'} label={d.status} size="xs" />
-                  {d.deviceId !== 'ESP32-WOKWI-01' && (
+                  {canDeleteHw && d.deviceId !== 'ESP32-WOKWI-01' && (
                     <button
                       onClick={() => handleRemoveDevice(d.deviceId)}
                       className="p-1 rounded bg-white hover:bg-[#FEF2F2] border border-[#E2E8F0] text-[#DC2626]"
@@ -266,12 +274,14 @@ export default function MineAdminModulePage() {
                   <span>Assigned: <strong className="text-[#0F172A] font-mono">{assignedCrew}</strong></span>
                   <span>Fan: <strong className="text-[#0891B2] font-mono">{z.fanSpeedPercent ?? 0}%</strong></span>
                 </div>
-                <button
-                  onClick={() => handleToggleZoneFan(z)}
-                  className="mono-btn-secondary w-full py-1.5 text-[11px]"
-                >
-                  {z.ventilationActive ? 'Return Fan Idle (25%)' : 'Boost Zone Fan (100%)'}
-                </button>
+                {canManageFans && (
+                  <button
+                    onClick={() => handleToggleZoneFan(z)}
+                    className="mono-btn-secondary w-full py-1.5 text-[11px]"
+                  >
+                    {z.ventilationActive ? 'Return Fan Idle (25%)' : 'Boost Zone Fan (100%)'}
+                  </button>
+                )}
               </div>
             );
           })}

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { AlertTriangle, ArrowUpRight, CheckCircle2, ShieldAlert, ShieldCheck, Info, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, CheckCircle2, Info, Plus, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { useAuth } from '../contexts/AuthContext';
-import { canDeleteResolvedAlerts, canResolveAlerts } from '../utils/roleConfig';
+import { getAllowedZones, hasPerm, isZoneRestricted } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import FilterBar from '../components/FilterBar';
@@ -16,8 +16,11 @@ import EmptyState from '../components/EmptyState';
 export default function AlertsPage() {
   const { user } = useAuth();
   const { alerts, refreshAll } = useMine();
-  const allowResolve = canResolveAlerts(user?.role);
-  const allowDeleteResolved = canDeleteResolvedAlerts(user?.role);
+  const allowCreate = hasPerm(user, 'alerts', 'create');
+  const allowAck = hasPerm(user, 'alerts', 'edit');
+  const allowResolve = hasPerm(user, 'alerts', 'approve');
+  const allowDeleteAlerts = hasPerm(user, 'alerts', 'delete');
+  const allowedZones = isZoneRestricted(user) ? getAllowedZones(user) : ['ZONE-A', 'ZONE-B', 'ZONE-C', 'ZONE-D', 'ZONE-E'];
   const [search, setSearch] = useState('');
   const [severityFilter, setSeverityFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -25,7 +28,34 @@ export default function AlertsPage() {
   const [selectedAlert, setSelectedAlert] = useState(null);
   const [resolveConfirmId, setResolveConfirmId] = useState(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportForm, setReportForm] = useState({
+    title: '',
+    severity: 'WARNING',
+    category: 'SAFETY',
+    zoneId: allowedZones[0] || 'ZONE-A',
+    message: '',
+  });
   const [feedback, setFeedback] = useState('');
+
+  const handleSubmitIncident = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/alerts/report', reportForm);
+      setFeedback(`Submitted incident report in ${reportForm.zoneId}.`);
+      setReportForm({
+        title: '',
+        severity: 'WARNING',
+        category: 'SAFETY',
+        zoneId: allowedZones[0] || 'ZONE-A',
+        message: '',
+      });
+      setShowReportModal(false);
+      refreshAll();
+    } catch (err) {
+      setFeedback(err.response?.data?.error || 'Could not report incident.');
+    }
+  };
 
   const filtered = alerts.filter((a) => {
     if (severityFilter !== 'ALL' && a.severity !== severityFilter) return false;
@@ -109,7 +139,14 @@ export default function AlertsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Alerts & Incidents"
-        subtitle="Rule-based hazard detection log with acknowledgement workflow and safety response records"
+        subtitle="Rule-based hazard detection log with permission-enforced triage and resolution workflow"
+        actions={
+          allowCreate && (
+            <button onClick={() => setShowReportModal(true)} className="mono-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5">
+              <Plus className="h-3.5 w-3.5" /> Report Incident / Hazard
+            </button>
+          )
+        }
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -155,7 +192,7 @@ export default function AlertsPage() {
           <div
             key={a.alertId}
             onClick={() => setSelectedAlert(a)}
-            className={`mono-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 cursor-pointer hover:bg-[#EFF6FF]/40 transition-colors border-l-4 ${
+            className={`mono-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 cursor-pointer hover:bg-[#FAFAFA] transition-colors border-l-4 ${
               a.severity === 'CRITICAL' ? 'border-l-[#DC2626]' : 'border-l-[#D97706]'
             }`}
           >
@@ -164,7 +201,7 @@ export default function AlertsPage() {
                 <span className="text-xs font-mono text-[#0F172A] font-semibold">{a.alertId}</span>
                 <StatusBadge status={a.severity} size="xs" />
                 <StatusBadge status={a.status} size="xs" />
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#F1F5F9] border border-[#E2E8F0] text-[#64748B]">
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#F4F4F5] border border-[#E4E4E7] text-[#52525B]">
                   {a.zoneId} • {a.sensorId}
                 </span>
                 <span className="text-[11px] font-mono text-[#64748B]">
@@ -184,7 +221,7 @@ export default function AlertsPage() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
-              {a.status === 'ACTIVE' && (
+              {a.status === 'ACTIVE' && allowAck && (
                 <button
                   onClick={() => handleAck(a.alertId)}
                   className="mono-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5"
@@ -192,11 +229,11 @@ export default function AlertsPage() {
                   <CheckCircle2 className="h-3.5 w-3.5" /> Acknowledge
                 </button>
               )}
-              {a.status === 'RESOLVED' && allowDeleteResolved && (
+              {allowDeleteAlerts && (
                 <button
                   onClick={() => setDeleteConfirmId(a.alertId)}
                   className="p-1.5 rounded-md bg-white hover:bg-[#FEF2F2] border border-[#E2E8F0] text-[#DC2626]"
-                  title="Remove resolved incident"
+                  title="Delete incident record"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -209,14 +246,14 @@ export default function AlertsPage() {
                   >
                     <ShieldCheck className="h-3.5 w-3.5" /> Resolve
                   </button>
-                ) : (
+                ) : allowAck ? (
                   <button
                     onClick={() => handleEscalate(a)}
                     className="mono-btn-primary px-3 py-1.5 text-xs flex items-center gap-1.5"
                   >
                     <ArrowUpRight className="h-3.5 w-3.5" /> Escalate
                   </button>
-                )
+                ) : null
               )}
             </div>
           </div>
@@ -273,7 +310,7 @@ export default function AlertsPage() {
             </div>
 
             <div className="flex gap-2">
-              {selectedAlert.status === 'ACTIVE' && (
+              {selectedAlert.status === 'ACTIVE' && allowAck && (
                 <button onClick={() => handleAck(selectedAlert.alertId)} className="mono-btn-secondary flex-1 py-2 text-xs">
                   Acknowledge
                 </button>
@@ -283,11 +320,19 @@ export default function AlertsPage() {
                   <button onClick={() => setResolveConfirmId(selectedAlert.alertId)} className="mono-btn-primary flex-1 py-2 text-xs">
                     Mark Resolved
                   </button>
-                ) : (
+                ) : allowAck ? (
                   <button onClick={() => handleEscalate(selectedAlert)} className="mono-btn-primary flex-1 py-2 text-xs">
                     Escalate to Safety Officer
                   </button>
-                )
+                ) : null
+              )}
+              {allowDeleteAlerts && (
+                <button
+                  onClick={() => setDeleteConfirmId(selectedAlert.alertId)}
+                  className="px-3.5 py-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] text-[#DC2626] text-xs font-medium"
+                >
+                  Delete
+                </button>
               )}
             </div>
           </div>
@@ -306,13 +351,95 @@ export default function AlertsPage() {
 
       <ConfirmDialog
         open={!!deleteConfirmId}
-        title="Remove Resolved Incident"
-        message={`Purge closed incident record ${deleteConfirmId} from safety queue?`}
+        title="Remove Incident Record"
+        message={`Purge incident record ${deleteConfirmId} from incident history?`}
         confirmText="Remove Record"
         danger
         onConfirm={confirmDeleteAlert}
         onCancel={() => setDeleteConfirmId(null)}
       />
+
+      {showReportModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={handleSubmitIncident} className="mono-card max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E4E4E7]">
+              <h3 className="text-base font-semibold text-[#09090B]">Report Safety Hazard / Incident</h3>
+              <button type="button" onClick={() => setShowReportModal(false)} className="text-[#71717A] hover:text-[#09090B]">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-[#52525B] mb-1">Incident Title</label>
+                <input
+                  required
+                  value={reportForm.title}
+                  onChange={(e) => setReportForm((f) => ({ ...f, title: e.target.value }))}
+                  placeholder="Ventilation duct blockage or gas odor"
+                  className="mono-input w-full px-3 py-2"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[#52525B] mb-1">Zone</label>
+                  <select
+                    value={reportForm.zoneId}
+                    onChange={(e) => setReportForm((f) => ({ ...f, zoneId: e.target.value }))}
+                    className="mono-input w-full px-2.5 py-2 font-mono"
+                  >
+                    {allowedZones.map((z) => (
+                      <option key={z} value={z}>{z}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[#52525B] mb-1">Severity</label>
+                  <select
+                    value={reportForm.severity}
+                    onChange={(e) => setReportForm((f) => ({ ...f, severity: e.target.value }))}
+                    className="mono-input w-full px-2.5 py-2"
+                  >
+                    <option value="WARNING">WARNING</option>
+                    <option value="CRITICAL">CRITICAL</option>
+                    <option value="NORMAL">OBSERVATION</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[#52525B] mb-1">Category</label>
+                  <select
+                    value={reportForm.category}
+                    onChange={(e) => setReportForm((f) => ({ ...f, category: e.target.value }))}
+                    className="mono-input w-full px-2.5 py-2"
+                  >
+                    <option value="SAFETY">SAFETY</option>
+                    <option value="GAS">GAS</option>
+                    <option value="VENTILATION">VENTILATION</option>
+                    <option value="EQUIPMENT">EQUIPMENT</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-[#52525B] mb-1">Description</label>
+                <textarea
+                  rows={3}
+                  value={reportForm.message}
+                  onChange={(e) => setReportForm((f) => ({ ...f, message: e.target.value }))}
+                  placeholder="Describe observation details and immediate field action..."
+                  className="mono-input w-full px-3 py-2"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E4E4E7]">
+              <button type="button" onClick={() => setShowReportModal(false)} className="mono-btn-secondary px-4 py-2 text-xs">
+                Cancel
+              </button>
+              <button type="submit" className="mono-btn-primary px-4 py-2 text-xs">
+                Submit Incident Report
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

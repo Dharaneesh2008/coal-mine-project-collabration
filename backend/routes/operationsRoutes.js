@@ -1,81 +1,52 @@
 const express = require('express');
 const OperationalTask = require('../models/OperationalTask');
-const { authenticateJWT } = require('../middleware/auth');
+const {
+  authenticateJWT,
+  authorizeAnyPermission,
+  authorizePermission,
+  applyZoneFilter,
+  canAccessZone,
+} = require('../middleware/auth');
 const { emitEvent } = require('../sockets/socketManager');
 const { makeId } = require('../services/hazardEngine');
+const { logAudit } = require('../services/auditService');
 
 const router = express.Router();
 
-const ROLE_ALLOWED_TYPES = {
-  'Mine Administrator': ['MAINTENANCE', 'ESCALATION'],
-  'Safety Officer': ['INSPECTION', 'ESCALATION'],
-  'Mine Supervisor': ['SHIFT_HANDOVER', 'ESCALATION'],
-};
-
-const CREATE_PRIVILEGES = {
-  MAINTENANCE: ['Super Admin', 'Mine Administrator'],
-  INSPECTION: ['Super Admin', 'Safety Officer'],
-  SHIFT_HANDOVER: ['Super Admin', 'Mine Supervisor'],
-  ESCALATION: ['Super Admin', 'Mine Supervisor', 'Mine Administrator'],
-};
-
-const UPDATE_PRIVILEGES = {
-  MAINTENANCE: ['Super Admin', 'Mine Administrator'],
-  INSPECTION: ['Super Admin', 'Safety Officer'],
-  SHIFT_HANDOVER: ['Super Admin', 'Mine Supervisor'],
-  ESCALATION: ['Super Admin', 'Safety Officer', 'Mine Administrator'],
-};
-
-const DELETE_PRIVILEGES = {
-  MAINTENANCE: ['Super Admin', 'Mine Administrator'],
-  INSPECTION: ['Super Admin', 'Safety Officer'],
-  SHIFT_HANDOVER: ['Super Admin', 'Mine Supervisor'],
-  ESCALATION: ['Super Admin', 'Safety Officer', 'Mine Administrator', 'Mine Supervisor'],
-};
-
-// GET /api/operations - role-scoped workflow list
-router.get('/', authenticateJWT, async (req, res, next) => {
-  try {
-    const { type, zoneId, status } = req.query;
-    const filter = {};
-    const roleTypes = ROLE_ALLOWED_TYPES[req.user.role];
-
-    if (roleTypes) {
-      if (type && type !== 'ALL') {
-        if (!roleTypes.includes(type)) {
-          return res.status(403).json({ error: `Role ${req.user.role} does not have read access to ${type} workflows.` });
-        }
-        filter.type = type;
-      } else {
-        filter.type = { $in: roleTypes };
+// GET /api/operations - permission- and zone-scoped operational tasks & inspections
+router.get(
+  '/',
+  authenticateJWT,
+  authorizeAnyPermission([['alerts', 'view'], ['dashboard', 'view'], ['mineZones', 'view']]),
+  async (req, res, next) => {
+    try {
+      const { type, zoneId, status } = req.query;
+      const scoped = applyZoneFilter(req, {}, zoneId, 'zoneId');
+      if (!scoped.allowed) {
+        return res.status(403).json({ error: `Zone access denied for ${zoneId}.` });
       }
-    } else if (type && type !== 'ALL') {
-      filter.type = type;
+      const filter = scoped.filter;
+      if (type && type !== 'ALL') filter.type = type;
+      if (status && status !== 'ALL') filter.status = status;
+
+      const tasks = await OperationalTask.find(filter).sort({ createdAt: -1 }).limit(100);
+      res.json({ tasks, count: tasks.length });
+    } catch (err) {
+      next(err);
     }
-
-    if (zoneId && zoneId !== 'ALL') filter.zoneId = zoneId;
-    if (status && status !== 'ALL') filter.status = status;
-
-    const tasks = await OperationalTask.find(filter).sort({ createdAt: -1 }).limit(100);
-    res.json({ tasks, count: tasks.length });
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-// POST /api/operations - strictly role-enforced creation
-router.post('/', authenticateJWT, async (req, res, next) => {
+// POST /api/operations - create task/inspection/handover/escalation (alerts:create)
+router.post('/', authenticateJWT, authorizePermission('alerts', 'create'), async (req, res, next) => {
   try {
-    const { type, title, notes, zoneId, priority, targetRole, relatedSensorId, relatedAlertId } = req.body;
+    const { type, title, notes, zoneId, priority, targetRole, relatedSensorId, relatedAlertId } = req.body || {};
     if (!type || !title) {
       return res.status(400).json({ error: 'type and title are required.' });
     }
-
-    const allowedCreators = CREATE_PRIVILEGES[type] || [];
-    if (!allowedCreators.includes(req.user.role)) {
-      return res.status(403).json({
-        error: `Privilege denied: ${req.user.role} cannot create ${type} records. Allowed: ${allowedCreators.join(', ')}.`,
-      });
+    const targetZone = zoneId || (req.allowedZones?.[0] !== 'ALL' ? req.allowedZones?.[0] : 'ZONE-A');
+    if (!canAccessZone(req, targetZone)) {
+      return res.status(403).json({ error: `Zone access denied: cannot create record in ${targetZone}.` });
     }
 
     const task = await OperationalTask.create({
@@ -83,14 +54,22 @@ router.post('/', authenticateJWT, async (req, res, next) => {
       type,
       title: String(title).trim(),
       notes: String(notes || '').trim(),
-      zoneId: zoneId || 'ZONE-A',
+      zoneId: targetZone,
       priority: priority || 'MEDIUM',
       status: 'OPEN',
-      targetRole: targetRole || (type === 'ESCALATION' ? 'Safety Officer' : req.user.role),
+      targetRole: targetRole || req.user.role,
       relatedSensorId: relatedSensorId || null,
       relatedAlertId: relatedAlertId || null,
       createdBy: req.user.name,
       createdByRole: req.user.role,
+    });
+
+    await logAudit(req, {
+      action: 'OPERATION_CREATE',
+      module: 'alerts',
+      recordId: task.taskId,
+      status: 'SUCCESS',
+      details: `Created ${task.type} "${task.title}" (${task.zoneId})`,
     });
 
     emitEvent('operations:update', { action: 'created', task });
@@ -100,18 +79,14 @@ router.post('/', authenticateJWT, async (req, res, next) => {
   }
 });
 
-// PATCH /api/operations/:id - strictly role-enforced status updates
-router.patch('/:id', authenticateJWT, async (req, res, next) => {
+// PATCH /api/operations/:id - update inspection / task status (alerts:edit)
+router.patch('/:id', authenticateJWT, authorizePermission('alerts', 'edit'), async (req, res, next) => {
   try {
-    const { status, notes, priority } = req.body;
+    const { status, notes, priority } = req.body || {};
     const task = await OperationalTask.findOne({ taskId: req.params.id });
     if (!task) return res.status(404).json({ error: 'Operational task not found.' });
-
-    const allowedUpdaters = UPDATE_PRIVILEGES[task.type] || [];
-    if (!allowedUpdaters.includes(req.user.role)) {
-      return res.status(403).json({
-        error: `Privilege denied: ${req.user.role} cannot modify ${task.type} workflows.`,
-      });
+    if (!canAccessZone(req, task.zoneId)) {
+      return res.status(403).json({ error: `Zone access denied for ${task.zoneId}.` });
     }
 
     if (status) {
@@ -128,6 +103,15 @@ router.patch('/:id', authenticateJWT, async (req, res, next) => {
     if (priority) task.priority = priority;
 
     await task.save();
+
+    await logAudit(req, {
+      action: 'OPERATION_UPDATE',
+      module: 'alerts',
+      recordId: task.taskId,
+      status: 'SUCCESS',
+      details: `Updated ${task.type} ${task.taskId} to ${task.status}`,
+    });
+
     emitEvent('operations:update', { action: 'updated', task });
     res.json({ task });
   } catch (err) {
@@ -135,23 +119,25 @@ router.patch('/:id', authenticateJWT, async (req, res, next) => {
   }
 });
 
-// DELETE /api/operations/:id - strictly role-enforced deletion
-router.delete('/:id', authenticateJWT, async (req, res, next) => {
+// DELETE /api/operations/:id - remove operational / inspection record (alerts:delete)
+router.delete('/:id', authenticateJWT, authorizePermission('alerts', 'delete'), async (req, res, next) => {
   try {
     const task = await OperationalTask.findOne({ taskId: req.params.id });
     if (!task) return res.status(404).json({ error: 'Operational task not found.' });
-
-    const allowedDeleters = DELETE_PRIVILEGES[task.type] || [];
-    const supervisorOwnEscalation =
-      task.type === 'ESCALATION' && req.user.role === 'Mine Supervisor' && task.createdByRole !== 'Mine Supervisor';
-
-    if (!allowedDeleters.includes(req.user.role) || supervisorOwnEscalation) {
-      return res.status(403).json({
-        error: `Privilege denied: ${req.user.role} cannot remove this ${task.type} record.`,
-      });
+    if (!canAccessZone(req, task.zoneId)) {
+      return res.status(403).json({ error: `Zone access denied for ${task.zoneId}.` });
     }
 
     await OperationalTask.deleteOne({ _id: task._id });
+
+    await logAudit(req, {
+      action: 'OPERATION_DELETE',
+      module: 'alerts',
+      recordId: task.taskId,
+      status: 'SUCCESS',
+      details: `Deleted ${task.type} ${task.taskId}`,
+    });
+
     emitEvent('operations:update', { action: 'deleted', taskId: task.taskId });
     res.json({ message: 'Operational record deleted.', taskId: task.taskId });
   } catch (err) {

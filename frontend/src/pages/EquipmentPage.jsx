@@ -3,7 +3,7 @@ import { Activity, BellRing, Cpu, Fan, Info, Plus, Trash2, Truck, Wrench } from 
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { useAuth } from '../contexts/AuthContext';
-import { canTriggerEvacuation } from '../utils/roleConfig';
+import { hasAnyPerm, hasPerm } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import FilterBar from '../components/FilterBar';
@@ -15,7 +15,10 @@ import ConfirmDialog from '../components/ConfirmDialog';
 export default function EquipmentPage() {
   const { user } = useAuth();
   const { zones, refreshAll } = useMine();
-  const allowSiren = canTriggerEvacuation(user?.role);
+  const allowCreate = hasPerm(user, 'equipment', 'create');
+  const allowDelete = hasPerm(user, 'equipment', 'delete');
+  const allowManageFans = hasPerm(user, 'equipment', 'manage');
+  const allowSiren = hasAnyPerm(user, [['equipment', 'approve'], ['alerts', 'approve']]);
   const [equipment, setEquipment] = useState({ fans: [], machinery: [], rfidCheckpoints: [] });
   const [controlEvents, setControlEvents] = useState([]);
   const [search, setSearch] = useState('');
@@ -151,7 +154,7 @@ export default function EquipmentPage() {
       header: 'Actions',
       align: 'right',
       render: (e) =>
-        removableIds.has(e.equipmentId) ? (
+        allowDelete && removableIds.has(e.equipmentId) ? (
           <button
             onClick={() => setDeleteTargetId(e.equipmentId)}
             className="p-1.5 rounded-md bg-white hover:bg-[#FEF2F2] border border-[#E2E8F0] text-[#DC2626]"
@@ -160,7 +163,9 @@ export default function EquipmentPage() {
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         ) : (
-          <span className="text-[11px] text-[#94A3B8] font-mono">Fixed Zone Asset</span>
+          <span className="text-[11px] text-[#94A3B8] font-mono">
+            {removableIds.has(e.equipmentId) ? 'View Only' : 'Fixed Zone Asset'}
+          </span>
         ),
     },
   ];
@@ -169,16 +174,20 @@ export default function EquipmentPage() {
     <div className="space-y-5">
       <PageHeader
         title="Equipment Fleet Management"
-        subtitle="Add, inspect, or decommission underground machinery and manage zone exhaust fan power"
+        subtitle="Inspect or manage underground machinery, dewatering pumps, and zone exhaust fan systems"
         badge={
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-md border bg-[#ECFEFF] text-[#0E7490] border-[#A5F3FC] text-xs font-semibold">
-            MINE ADMIN EXCLUSIVE
-          </span>
+          !allowManageFans && (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-md border bg-[#F4F4F5] text-[#18181B] border-[#D4D4D8] text-xs font-semibold">
+              READ-ONLY TELEMETRY
+            </span>
+          )
         }
         actions={
-          <button onClick={() => setShowAddModal(true)} className="mono-btn-primary px-4 py-2 text-xs flex items-center gap-1.5">
-            <Plus className="h-4 w-4" /> Add Equipment Asset
-          </button>
+          allowCreate && (
+            <button onClick={() => setShowAddModal(true)} className="mono-btn-primary px-4 py-2 text-xs flex items-center gap-1.5">
+              <Plus className="h-4 w-4" /> Add Equipment Asset
+            </button>
+          )
         }
       />
 
@@ -189,17 +198,19 @@ export default function EquipmentPage() {
         <MetricCard title="Equipment Faults" value={faultCount} subtitle="Requires maintenance" icon={Wrench} tone={faultCount > 0 ? 'critical' : 'neutral'} />
       </div>
 
-      <div className="px-4 py-2.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E40AF] flex items-center gap-2">
-        <Info className="h-4 w-4 text-[#2563EB] shrink-0" />
+      <div className="px-4 py-2.5 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#27272A] flex items-center gap-2">
+        <Info className="h-4 w-4 text-[#09090B] shrink-0" />
         <span>
-          Mine Administrator manages heavy equipment registration, decommissioning, and ventilation allocation. Emergency evacuation sirens remain restricted to Safety Officer.
+          {allowManageFans
+            ? 'Authorized operators can register assets and adjust ventilation fan speeds. Emergency alarms require approval permission.'
+            : 'Safety Safeguard Active: Your role is restricted to read-only equipment telemetry. Direct fan or siren commands are disabled.'}
         </span>
       </div>
 
       {feedback && (
-        <div className="p-3 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1D4ED8] flex items-center justify-between">
+        <div className="p-3 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="text-[#2563EB] hover:text-[#0F172A] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4">✕</button>
         </div>
       )}
 
@@ -233,28 +244,30 @@ export default function EquipmentPage() {
                 )}
               </div>
 
-              {allowSiren ? (
-                <div className="grid grid-cols-2 gap-1.5">
+              {allowManageFans && (
+                allowSiren ? (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      onClick={() => handleZoneControl(z.zoneId, 'VENTILATION_FAN', z.ventilationActive ? 'DEACTIVATE' : 'ACTIVATE', z.ventilationActive ? 25 : 100)}
+                      className="mono-btn-primary py-1.5 text-[11px]"
+                    >
+                      {z.ventilationActive ? 'Idle Fan' : 'Boost 100%'}
+                    </button>
+                    <button
+                      onClick={() => handleZoneControl(z.zoneId, 'ALARM_BUZZER', z.buzzerActive ? 'DEACTIVATE' : 'ACTIVATE', z.buzzerActive ? 0 : 1)}
+                      className="mono-btn-secondary py-1.5 text-[11px]"
+                    >
+                      {z.buzzerActive ? 'Mute' : 'Test Alarm'}
+                    </button>
+                  </div>
+                ) : (
                   <button
                     onClick={() => handleZoneControl(z.zoneId, 'VENTILATION_FAN', z.ventilationActive ? 'DEACTIVATE' : 'ACTIVATE', z.ventilationActive ? 25 : 100)}
-                    className="mono-btn-primary py-1.5 text-[11px]"
+                    className="mono-btn-primary w-full py-1.5 text-[11px]"
                   >
-                    {z.ventilationActive ? 'Idle Fan' : 'Boost 100%'}
+                    {z.ventilationActive ? 'Set Fan Idle (25%)' : 'Boost Fan (100%)'}
                   </button>
-                  <button
-                    onClick={() => handleZoneControl(z.zoneId, 'ALARM_BUZZER', z.buzzerActive ? 'DEACTIVATE' : 'ACTIVATE', z.buzzerActive ? 0 : 1)}
-                    className="mono-btn-secondary py-1.5 text-[11px]"
-                  >
-                    {z.buzzerActive ? 'Mute' : 'Test Alarm'}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={() => handleZoneControl(z.zoneId, 'VENTILATION_FAN', z.ventilationActive ? 'DEACTIVATE' : 'ACTIVATE', z.ventilationActive ? 25 : 100)}
-                  className="mono-btn-primary w-full py-1.5 text-[11px]"
-                >
-                  {z.ventilationActive ? 'Set Fan Idle (25%)' : 'Boost Fan (100%)'}
-                </button>
+                )
               )}
             </div>
           ))}

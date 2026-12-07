@@ -17,7 +17,7 @@ import {
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { useAuth } from '../contexts/AuthContext';
-import { canControlSimulator } from '../utils/roleConfig';
+import { hasAnyPerm, hasPerm } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import LiveStatusIndicator from '../components/LiveStatusIndicator';
@@ -136,7 +136,10 @@ ArduinoJson`;
 export default function HardwarePage() {
   const { user } = useAuth();
   const { sensors, mineStatus, socketConnected, refreshAll } = useMine();
-  const allowSimControls = canControlSimulator(user?.role);
+  const allowSimControls = hasPerm(user, 'settings', 'manage');
+  const canCreateDevice = hasPerm(user, 'integrations', 'create');
+  const canEditHw = hasAnyPerm(user, [['integrations', 'edit'], ['integrations', 'manage']]);
+  const canDeleteDevice = hasPerm(user, 'integrations', 'delete');
   const [devices, setDevices] = useState([]);
   const [payloadText, setPayloadText] = useState(DEFAULT_WOKWI_PAYLOAD);
   const [testResult, setTestResult] = useState(null);
@@ -291,14 +294,16 @@ export default function HardwarePage() {
                 <span>Open External Sensor Sim</span>
               </button>
             )}
-            <button
-              onClick={() => setConfirmClearModal(true)}
-              disabled={modeBusy}
-              className="mono-btn-secondary px-4 py-2 text-xs flex items-center gap-2 disabled:opacity-50"
-            >
-              <Radio className="h-3.5 w-3.5" />
-              <span>{isHardwareMode ? 'Reset Hardware Channels' : 'Activate Wokwi Hardware Mode'}</span>
-            </button>
+            {canEditHw && (
+              <button
+                onClick={() => setConfirmClearModal(true)}
+                disabled={modeBusy}
+                className="mono-btn-secondary px-4 py-2 text-xs flex items-center gap-2 disabled:opacity-50"
+              >
+                <Radio className="h-3.5 w-3.5" />
+                <span>{isHardwareMode ? 'Reset Hardware Channels' : 'Activate Wokwi Hardware Mode'}</span>
+              </button>
+            )}
             {allowSimControls && isHardwareMode && (
               <button
                 onClick={handleSwitchSimulation}
@@ -439,7 +444,7 @@ export default function HardwarePage() {
                     key={id}
                     onClick={() => setActiveCodeTab(id)}
                     className={`px-3 py-1 rounded-md font-mono transition-colors ${
-                      activeCodeTab === id ? 'bg-[#2563EB] text-white shadow-sm' : 'text-[#475569] hover:text-[#0F172A]'
+                      activeCodeTab === id ? 'bg-[#18181B] text-white shadow-sm' : 'text-[#52525B] hover:text-[#09090B]'
                     }`}
                   >
                     {label}
@@ -478,13 +483,16 @@ export default function HardwarePage() {
           </p>
           <textarea
             rows={10}
+            readOnly={!canEditHw}
             value={payloadText}
             onChange={(e) => setPayloadText(e.target.value)}
             className="mono-input w-full p-3 text-xs font-mono"
           />
-          <button onClick={handleSendWokwiStream} className="mono-btn-primary w-full py-2.5 text-xs flex items-center justify-center gap-2">
-            <Send className="h-3.5 w-3.5" /> Stream Wokwi Packet(s) to Live Dashboard
-          </button>
+          {canEditHw && (
+            <button onClick={handleSendWokwiStream} className="mono-btn-primary w-full py-2.5 text-xs flex items-center justify-center gap-2">
+              <Send className="h-3.5 w-3.5" /> Stream Wokwi Packet(s) to Live Dashboard
+            </button>
+          )}
           {testResult && (
             <div
               className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
@@ -502,34 +510,35 @@ export default function HardwarePage() {
             </div>
           )}
 
-          {/* Register Additional ESP32 Node */}
-          <form onSubmit={handleRegisterDevice} className="pt-3 border-t border-[#E2E8F0] space-y-2">
-            <div className="text-xs font-semibold text-[#0F172A]">Provision Additional ESP32 Device</div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input
-                required
-                value={newDevice.deviceId}
-                onChange={(e) => setNewDevice({ ...newDevice, deviceId: e.target.value })}
-                placeholder="ESP32-WOKWI-02"
-                className="mono-input px-3 py-2 text-xs"
-              />
-              <input
-                required
-                value={newDevice.name}
-                onChange={(e) => setNewDevice({ ...newDevice, name: e.target.value })}
-                placeholder="Zone Description"
-                className="mono-input px-3 py-2 text-xs"
-              />
-              <button type="submit" className="mono-btn-secondary px-3 py-2 text-xs flex items-center justify-center gap-1">
-                <Plus className="h-3.5 w-3.5" /> Register
-              </button>
-            </div>
-            {createdKey && (
-              <div className="p-2.5 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-[11px] text-[#16A34A] font-mono">
-                {createdKey}
+          {canCreateDevice && (
+            <form onSubmit={handleRegisterDevice} className="pt-3 border-t border-[#E2E8F0] space-y-2">
+              <div className="text-xs font-semibold text-[#0F172A]">Provision Additional ESP32 Device</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  required
+                  value={newDevice.deviceId}
+                  onChange={(e) => setNewDevice({ ...newDevice, deviceId: e.target.value })}
+                  placeholder="ESP32-WOKWI-02"
+                  className="mono-input px-3 py-2 text-xs"
+                />
+                <input
+                  required
+                  value={newDevice.name}
+                  onChange={(e) => setNewDevice({ ...newDevice, name: e.target.value })}
+                  placeholder="Zone Description"
+                  className="mono-input px-3 py-2 text-xs"
+                />
+                <button type="submit" className="mono-btn-secondary px-3 py-2 text-xs flex items-center justify-center gap-1">
+                  <Plus className="h-3.5 w-3.5" /> Register
+                </button>
               </div>
-            )}
-          </form>
+              {createdKey && (
+                <div className="p-2.5 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-[11px] text-[#16A34A] font-mono">
+                  {createdKey}
+                </div>
+              )}
+            </form>
+          )}
         </div>
       </div>
 
@@ -636,7 +645,7 @@ export default function HardwarePage() {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <StatusBadge status={d.status === 'ONLINE' ? 'ONLINE' : 'OFFLINE'} label={d.status} size="xs" />
-                  {d.deviceId !== 'ESP32-WOKWI-01' && (
+                  {canDeleteDevice && d.deviceId !== 'ESP32-WOKWI-01' && (
                     <button
                       onClick={() => handleRemoveDevice(d.deviceId)}
                       className="p-1.5 rounded-md bg-white hover:bg-[#FEF2F2] border border-[#E2E8F0] text-[#DC2626]"

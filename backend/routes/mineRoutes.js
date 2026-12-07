@@ -6,33 +6,51 @@ const Alert = require('../models/Alert');
 const ControlEvent = require('../models/ControlEvent');
 const RfidEvent = require('../models/RfidEvent');
 const SystemSetting = require('../models/SystemSetting');
-const { authenticateJWT } = require('../middleware/auth');
+const User = require('../models/User');
+const Role = require('../models/Role');
+const AuditLog = require('../models/AuditLog');
+const { authenticateJWT, applyZoneFilter } = require('../middleware/auth');
 const { getSimulatorStatus } = require('../simulator/sensorSimulator');
+const { getDatabaseMode } = require('../config/db');
+const { hasPermission } = require('../utils/rbacConfig');
 
 const router = express.Router();
 
-// GET /api/mine/zones
+// GET /api/mine/zones - zone-scoped zones list
 router.get('/zones', authenticateJWT, async (req, res, next) => {
   try {
-    const zones = await MineZone.find().sort({ zoneId: 1 });
+    const scoped = applyZoneFilter(req, {}, req.query.zoneId, 'zoneId');
+    if (!scoped.allowed) {
+      return res.status(403).json({ error: `Zone access denied for ${req.query.zoneId}.` });
+    }
+    const zones = await MineZone.find(scoped.filter).sort({ zoneId: 1 });
     res.json({ zones });
   } catch (err) {
     next(err);
   }
 });
 
-// GET /api/mine/status - full overview dashboard summary from MongoDB
+// GET /api/mine/status - dynamic permission-aware & zone-scoped executive dashboard state
 router.get('/status', authenticateJWT, async (req, res, next) => {
   try {
+    const zoneScoped = applyZoneFilter(req, {}, null, 'zoneId');
+    const workerZoneScoped = applyZoneFilter(req, {}, null, 'assignedZoneId');
+
+    const canSeeSensors = req.isSuperAdmin || hasPermission(req.effectivePermissions, 'sensors', 'view') || hasPermission(req.effectivePermissions, 'digitalTwin', 'view');
+    const canSeeWorkers = req.isSuperAdmin || hasPermission(req.effectivePermissions, 'workers', 'view') || hasPermission(req.effectivePermissions, 'digitalTwin', 'view');
+    const canSeeAlerts = req.isSuperAdmin || hasPermission(req.effectivePermissions, 'alerts', 'view') || hasPermission(req.effectivePermissions, 'dashboard', 'view');
+    const canSeeUsers = req.isSuperAdmin || hasPermission(req.effectivePermissions, 'users', 'view');
+    const canSeeRoles = req.isSuperAdmin || hasPermission(req.effectivePermissions, 'roles', 'view');
+
     const [zones, sensors, workers, activeAlerts, recentAlerts, recentControls, recentRfid, settings] =
       await Promise.all([
-        MineZone.find().sort({ zoneId: 1 }),
-        Sensor.find().sort({ sensorId: 1 }),
-        Worker.find(),
-        Alert.find({ status: { $in: ['ACTIVE', 'ACKNOWLEDGED'] } }).sort({ createdAt: -1 }),
-        Alert.find().sort({ createdAt: -1 }).limit(10),
-        ControlEvent.find().sort({ timestamp: -1 }).limit(10),
-        RfidEvent.find().sort({ timestamp: -1 }).limit(10),
+        MineZone.find(zoneScoped.filter).sort({ zoneId: 1 }),
+        Sensor.find(zoneScoped.filter).sort({ sensorId: 1 }),
+        canSeeWorkers ? Worker.find(workerZoneScoped.filter) : Promise.resolve([]),
+        Alert.find({ ...zoneScoped.filter, status: { $in: ['ACTIVE', 'ACKNOWLEDGED'] } }).sort({ createdAt: -1 }),
+        canSeeAlerts ? Alert.find(zoneScoped.filter).sort({ createdAt: -1 }).limit(10) : Promise.resolve([]),
+        ControlEvent.find(zoneScoped.filter).sort({ timestamp: -1 }).limit(10),
+        canSeeWorkers ? RfidEvent.find(zoneScoped.filter).sort({ timestamp: -1 }).limit(10) : Promise.resolve([]),
         SystemSetting.findOne({ key: 'GLOBAL' }),
       ]);
 
@@ -57,9 +75,9 @@ router.get('/status', authenticateJWT, async (req, res, next) => {
 
     const activeFans = zones.filter((z) => z.ventilationActive).length;
     const workersInside = workers.filter((w) => w.isInsideMine).length;
-    const onlineSensors = sensors.filter((s) => s.connectionStatus === 'ONLINE').length;
+    const onlineSensors = sensors.filter((s) => s.connectionStatus === 'ONLINE' && s.deviceId !== 'AWAITING-WOKWI').length;
+    const offlineSensors = sensors.length - onlineSensors;
 
-    // Combined activity timeline
     const timeline = [
       ...recentAlerts.slice(0, 5).map((a) => ({
         id: a.alertId,
@@ -96,70 +114,67 @@ router.get('/status', authenticateJWT, async (req, res, next) => {
       mineOperationalStatus,
       dataMode: settings?.dataMode || 'SIMULATION',
       zones,
+      kpis: {
+        totalZones: zones.length,
+        activeVentilationZones: activeFans,
+        totalSensors: sensors.length,
+        onlineSensors,
+        offlineSensors,
+        activeWarnings,
+        criticalIncidents,
+        unreadAlertsCount: activeAlerts.length,
+      },
     };
 
-    if (req.user.role === 'Super Admin') {
+    if (canSeeWorkers) {
+      payload.kpis.totalWorkers = workers.length;
+      payload.kpis.workersInside = workersInside;
+      payload.recentRfid = recentRfid;
+    }
+
+    if (canSeeSensors) {
+      payload.sensors = sensors;
+      payload.kpis.avgTemperature = avg(byCat('TEMPERATURE'));
+      payload.kpis.peakMethane = maxVal(byCat('METHANE'));
+      payload.kpis.peakCO = maxVal(byCat('CO'));
+      payload.kpis.avgDust = avg(byCat('DUST'));
+      payload.kpis.avgHumidity = avg(byCat('HUMIDITY'));
+    }
+
+    if (canSeeAlerts) {
+      payload.recentAlerts = recentAlerts;
+    }
+
+    if (req.isSuperAdmin || hasPermission(req.effectivePermissions, 'settings', 'view')) {
       payload.simulator = getSimulatorStatus();
-      payload.kpis = {
-        totalWorkers: workers.length,
-        workersInside,
-        totalSensors: sensors.length,
-        onlineSensors,
-        activeWarnings,
-        criticalIncidents,
-        unreadAlertsCount: activeAlerts.length,
-        avgTemperature: avg(byCat('TEMPERATURE')),
-        peakMethane: maxVal(byCat('METHANE')),
-        peakCO: maxVal(byCat('CO')),
-        avgDust: avg(byCat('DUST')),
-        avgHumidity: avg(byCat('HUMIDITY')),
-        activeVentilationZones: activeFans,
-        totalZones: zones.length,
-      };
-      payload.sensors = sensors;
-      payload.recentAlerts = recentAlerts;
-      payload.recentRfid = recentRfid;
+    }
+
+    if (req.isSuperAdmin || hasPermission(req.effectivePermissions, 'equipment', 'view')) {
       payload.recentControls = recentControls;
-      payload.timeline = timeline;
-    } else if (req.user.role === 'Mine Administrator') {
-      payload.kpis = {
-        totalWorkers: workers.length,
-        workersInside,
-        totalSensors: sensors.length,
-        onlineSensors,
-        activeVentilationZones: activeFans,
-        totalZones: zones.length,
+    }
+
+    payload.timeline = timeline;
+
+    if (req.isSuperAdmin || canSeeUsers || canSeeRoles) {
+      const [totalUsers, activeUsers, totalRoles, recentAuditCount] = await Promise.all([
+        User.countDocuments(),
+        User.countDocuments({ isActive: true, status: { $nin: ['INACTIVE', 'SUSPENDED'] } }),
+        Role.countDocuments({ isActive: true }),
+        AuditLog.countDocuments(),
+      ]);
+      payload.rbacSummary = {
+        totalUsers,
+        activeUsers,
+        inactiveUsers: Math.max(0, totalUsers - activeUsers),
+        totalRoles,
+        recentAuditCount,
+        systemHealth: {
+          apiStatus: 'HEALTHY',
+          databaseMode: getDatabaseMode(),
+          uptimeSeconds: Math.round(process.uptime()),
+          memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+        },
       };
-      payload.recentControls = recentControls;
-    } else if (req.user.role === 'Safety Officer') {
-      payload.kpis = {
-        totalSensors: sensors.length,
-        onlineSensors,
-        activeWarnings,
-        criticalIncidents,
-        unreadAlertsCount: activeAlerts.length,
-        avgTemperature: avg(byCat('TEMPERATURE')),
-        peakMethane: maxVal(byCat('METHANE')),
-        peakCO: maxVal(byCat('CO')),
-        avgDust: avg(byCat('DUST')),
-        avgHumidity: avg(byCat('HUMIDITY')),
-        activeVentilationZones: activeFans,
-        totalZones: zones.length,
-      };
-      payload.sensors = sensors;
-      payload.recentAlerts = recentAlerts;
-    } else {
-      // Mine Supervisor: shift crew & zone readiness ONLY (no raw sensor arrays, ADC values, or gas compliance telemetry)
-      payload.kpis = {
-        totalWorkers: workers.length,
-        workersInside,
-        activeWarnings,
-        criticalIncidents,
-        unreadAlertsCount: activeAlerts.length,
-        activeVentilationZones: activeFans,
-        totalZones: zones.length,
-      };
-      payload.recentRfid = recentRfid;
     }
 
     res.json(payload);

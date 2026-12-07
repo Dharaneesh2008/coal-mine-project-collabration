@@ -1,21 +1,27 @@
 import React, { useState } from 'react';
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
+import { AlertTriangle, ArrowRight, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMine } from '../contexts/MineContext';
+import { hasPerm, isWorkerRole } from '../utils/roleConfig';
 import Sidebar from '../components/Sidebar';
 import Topbar from '../components/Topbar';
 
 export default function DashboardLayout() {
   const { user, logout } = useAuth();
-  const { alerts } = useMine();
+  const { alerts, zones } = useMine();
   const navigate = useNavigate();
   const location = useLocation();
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const activeAlertsCount = alerts.filter((a) => a.status !== 'RESOLVED').length;
+  const unresolvedAlerts = alerts.filter((a) => a.status !== 'RESOLVED');
+  const criticalAlerts = unresolvedAlerts.filter((a) => a.severity === 'CRITICAL');
+  const activeAlertsCount = unresolvedAlerts.length;
+  const affectedZones = [...new Set(unresolvedAlerts.map((a) => a.zoneId).filter(Boolean))];
+  const canInspectAlerts = hasPerm(user, 'alerts', 'view') && !isWorkerRole(user);
 
   const handleLogout = async () => {
     await logout();
@@ -23,13 +29,14 @@ export default function DashboardLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] text-[#0F172A] flex">
+    <div className="min-h-screen bg-[#F4F4F5] text-[#09090B] flex">
       <Sidebar
         collapsed={collapsed}
         onToggleCollapse={() => setCollapsed((v) => !v)}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
         activeAlertsCount={activeAlertsCount}
+        criticalAlertsCount={criticalAlerts.length}
         user={user}
         onLogout={handleLogout}
       />
@@ -41,13 +48,54 @@ export default function DashboardLayout() {
           onLogout={handleLogout}
         />
 
+        {canInspectAlerts && activeAlertsCount > 0 && location.pathname !== '/alerts' && (
+          <div className="no-print px-4 lg:px-6 pt-3">
+            <div
+              className={`max-w-[1640px] mx-auto px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
+                criticalAlerts.length > 0
+                  ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                  : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                {criticalAlerts.length > 0 ? (
+                  <ShieldAlert className="h-4 w-4 text-[#DC2626] shrink-0 animate-pulse" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 text-[#D97706] shrink-0" />
+                )}
+                <span className="font-semibold">
+                  {criticalAlerts.length > 0
+                    ? `${criticalAlerts.length} Critical Hazard${criticalAlerts.length > 1 ? 's' : ''} Active`
+                    : `${activeAlertsCount} Unresolved Safety Warning${activeAlertsCount > 1 ? 's' : ''}`}
+                </span>
+                {affectedZones.length > 0 && (
+                  <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white/80 border border-current/15">
+                    Sectors: {affectedZones.join(', ')}
+                  </span>
+                )}
+                <span className="hidden sm:inline opacity-85 truncate">
+                  {unresolvedAlerts[0]?.title}
+                </span>
+              </div>
+
+              <Link
+                to="/alerts"
+                className="inline-flex items-center gap-1 font-semibold px-2.5 py-1 rounded-md bg-white border border-current/20 hover:bg-[#FAFAFA] transition-colors shrink-0"
+              >
+                <span>Inspect Queue</span>
+                <ArrowRight className="h-3 w-3" />
+              </Link>
+            </div>
+          </div>
+        )}
+
         <main className="flex-1 p-4 lg:p-6 overflow-x-hidden">
           <motion.div
             key={location.pathname}
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.14 }}
-            className="max-w-[1600px] mx-auto"
+            className="max-w-[1640px] mx-auto"
           >
             <Outlet />
           </motion.div>

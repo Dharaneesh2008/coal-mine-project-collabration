@@ -18,12 +18,12 @@ export default function DataTable({
     <div className="mono-card overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-left text-[13px] border-collapse">
-          <thead className="bg-[#F8FAFC] text-[#475569] border-b border-[#E2E8F0]">
+          <thead className="bg-[#FAFAFA] text-[#52525B] border-b border-[#E4E4E7]">
             <tr>
               {columns.map((col) => (
                 <th
                   key={col.key}
-                  className={`px-4 py-3.5 font-semibold uppercase tracking-wider text-[11px] whitespace-nowrap ${
+                  className={`px-4 py-3 font-semibold uppercase tracking-wider text-[11px] whitespace-nowrap ${
                     col.align === 'right' ? 'text-right' : 'text-left'
                   }`}
                 >
@@ -32,7 +32,7 @@ export default function DataTable({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E2E8F0]">
+          <tbody className="divide-y divide-[#E4E4E7]">
             {data.map((row, idx) => {
               const rowKey = row[keyField] ?? idx;
               const isSelected = selectedKey && rowKey === selectedKey;
@@ -40,14 +40,14 @@ export default function DataTable({
                 <tr
                   key={rowKey}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={`h-13 transition-colors ${
-                    onRowClick ? 'cursor-pointer hover:bg-[#EFF6FF]/70' : 'hover:bg-[#F8FAFC]'
-                  } ${isSelected ? 'bg-[#EFF6FF]' : ''}`}
+                  className={`transition-colors ${
+                    onRowClick ? 'cursor-pointer hover:bg-[#FAFAFA]' : 'hover:bg-[#FAFAFA]/70'
+                  } ${isSelected ? 'bg-[#FAFAFA] ring-1 ring-inset ring-[#18181B]/20' : ''}`}
                 >
                   {columns.map((col) => (
                     <td
                       key={col.key}
-                      className={`px-4 py-3 text-[#0F172A] ${
+                      className={`px-4 py-3 text-[#09090B] ${
                         col.align === 'right' ? 'text-right' : 'text-left'
                       } ${col.className || ''}`}
                     >

@@ -22,6 +22,9 @@ const reportRoutes = require('./routes/reportRoutes');
 const deviceRoutes = require('./routes/deviceRoutes');
 const digitalTwinRoutes = require('./routes/digitalTwinRoutes');
 const operationsRoutes = require('./routes/operationsRoutes');
+const roleRoutes = require('./routes/roleRoutes');
+const auditRoutes = require('./routes/auditRoutes');
+const zoneRoutes = require('./routes/zoneRoutes');
 
 const app = express();
 const server = http.createServer(app);
@@ -65,6 +68,9 @@ app.use('/api/reports', reportRoutes);
 app.use('/api/devices', deviceRoutes);
 app.use('/api/digital-twin', digitalTwinRoutes);
 app.use('/api/operations', operationsRoutes);
+app.use('/api/roles', roleRoutes);
+app.use('/api/audit-logs', auditRoutes);
+app.use('/api/zones', zoneRoutes);
 
 // 404 handler
 app.use((req, res) => {

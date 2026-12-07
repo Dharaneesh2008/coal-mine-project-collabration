@@ -25,7 +25,9 @@ import {
   ReferenceLine,
 } from 'recharts';
 import api from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
 import { useMine } from '../contexts/MineContext';
+import { hasPerm } from '../utils/roleConfig';
 import UnityTwinCanvas from '../digital-twin/UnityTwinCanvas';
 import { unityBridge } from '../digital-twin/unityBridge';
 import PageHeader from '../components/PageHeader';
@@ -52,6 +54,10 @@ const SCENARIOS = [
 ];
 
 export default function DigitalTwinPage() {
+  const { user } = useAuth();
+  const canControlSim = hasPerm(user, 'settings', 'manage');
+  const canManageFans = hasPerm(user, 'equipment', 'manage');
+  const canViewHardware = hasPerm(user, 'integrations', 'view');
   const [searchParams] = useSearchParams();
   const { mineStatus, sensors, zones, alerts, simStatus, socketConnected, refreshAll } = useMine();
   const pageContainerRef = useRef(null);
@@ -201,18 +207,22 @@ export default function DigitalTwinPage() {
         badge={<LiveStatusIndicator connected={socketConnected} mode={mineStatus?.dataMode || 'SIMULATION'} />}
         actions={
           <>
-            <button
-              type="button"
-              onClick={openExternalSimulator}
-              className="mono-btn-primary px-3 py-2 text-xs flex items-center gap-1.5"
-            >
-              <ExternalLink className="h-3.5 w-3.5" /> External Sensor Sim
-            </button>
+            {canControlSim && (
+              <button
+                type="button"
+                onClick={openExternalSimulator}
+                className="mono-btn-primary px-3 py-2 text-xs flex items-center gap-1.5"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> External Sensor Sim
+              </button>
+            )}
             {mineStatus?.dataMode === 'HARDWARE' ? (
-              <Link to="/hardware" className="mono-btn-secondary px-3 py-2 text-xs flex items-center gap-1.5">
-                <Radio className="h-3.5 w-3.5" /> Wokwi Hardware Link
-              </Link>
-            ) : (
+              canViewHardware && (
+                <Link to="/hardware" className="mono-btn-secondary px-3 py-2 text-xs flex items-center gap-1.5">
+                  <Radio className="h-3.5 w-3.5" /> Wokwi Hardware Link
+                </Link>
+              )
+            ) : canControlSim ? (
               <select
                 value={simStatus?.scenario || 'NORMAL'}
                 onChange={(e) => handleScenario(e.target.value)}
@@ -224,7 +234,7 @@ export default function DigitalTwinPage() {
                   </option>
                 ))}
               </select>
-            )}
+            ) : null}
             <button
               type="button"
               onClick={() => setWideViewport((v) => !v)}
@@ -242,7 +252,7 @@ export default function DigitalTwinPage() {
         }
       />
 
-      {/* Deep Steel Navy Control Toolbar (#0F172A) for Zone Selection & All Visibility Toggles */}
+      {/* Black Monochrome Control Toolbar (#09090B) for Zone Selection & Visibility Toggles */}
       <div className="mono-dark-panel p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         {/* Zone Selection */}
         <div className="flex flex-wrap items-center gap-1.5">
@@ -252,7 +262,7 @@ export default function DigitalTwinPage() {
               setCameraPreset('overview');
             }}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              isolateZoneId === 'ALL' ? 'bg-[#2563EB] text-white shadow-sm' : 'bg-[#1E293B] text-[#94A3B8] hover:text-white'
+              isolateZoneId === 'ALL' ? 'bg-white text-[#09090B] font-semibold shadow-sm' : 'bg-[#18181B] text-[#A1A1AA] hover:text-white'
             }`}
           >
             All Zones
@@ -269,7 +279,7 @@ export default function DigitalTwinPage() {
                   handleSelectZone(z.zoneId);
                 }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors ${
-                  isSel ? 'bg-[#2563EB] text-white shadow-sm' : 'bg-[#1E293B] text-[#94A3B8] hover:text-white'
+                  isSel ? 'bg-white text-[#09090B] font-semibold shadow-sm' : 'bg-[#18181B] text-[#A1A1AA] hover:text-white'
                 }`}
               >
                 <span className={`h-2 w-2 rounded-full ${dotCls}`} />
@@ -281,7 +291,7 @@ export default function DigitalTwinPage() {
 
         {/* Visibility Toggles: Sensors, Workers, Equipment, Ventilation, Hazards, Labels */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <Eye className="h-3.5 w-3.5 text-[#38BDF8] mr-1 hidden sm:inline" />
+          <Eye className="h-3.5 w-3.5 text-[#A1A1AA] mr-1 hidden sm:inline" />
           {[
             ['showSensors', 'Sensors'],
             ['showWorkers', 'Workers'],
@@ -295,8 +305,8 @@ export default function DigitalTwinPage() {
               onClick={() => toggleLayer(key)}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 layers[key]
-                  ? 'bg-[#0891B2] text-white'
-                  : 'bg-[#1E293B] text-[#94A3B8] hover:text-white'
+                  ? 'bg-white text-[#09090B] font-semibold'
+                  : 'bg-[#18181B] text-[#A1A1AA] hover:text-white'
               }`}
             >
               {label}
@@ -308,7 +318,7 @@ export default function DigitalTwinPage() {
               setCameraPreset('overview');
               unityBridge.resetCamera();
             }}
-            className="px-2.5 py-1.5 rounded-lg bg-[#1E293B] hover:bg-[#334155] text-[#CBD5E1] hover:text-white text-xs font-medium flex items-center gap-1"
+            className="px-2.5 py-1.5 rounded-lg bg-[#18181B] hover:bg-[#27272A] text-[#D4D4D8] hover:text-white text-xs font-medium flex items-center gap-1"
           >
             <RotateCcw className="h-3 w-3" /> Reset
           </button>
@@ -316,9 +326,9 @@ export default function DigitalTwinPage() {
       </div>
 
       {feedback && (
-        <div className="px-4 py-2.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1D4ED8] flex items-center justify-between">
+        <div className="px-4 py-2.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="text-[#2563EB] hover:text-[#0F172A] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4">✕</button>
         </div>
       )}
 
@@ -344,7 +354,7 @@ export default function DigitalTwinPage() {
 
         {/* Selected-Object Inspector Panel */}
         <div className={`${wideViewport ? 'xl:col-span-12' : 'xl:col-span-3'} mono-card p-5 flex flex-col gap-4`}>
-          <div className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-[#F1F5F9] border border-[#E2E8F0]">
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-[#F4F4F5] border border-[#E4E4E7]">
             {[
               { id: 'sensor', label: 'Sensor', icon: Radio },
               { id: 'worker', label: 'Worker', icon: HardHat },
@@ -355,7 +365,7 @@ export default function DigitalTwinPage() {
                 key={id}
                 onClick={() => setInspectorTab(id)}
                 className={`py-2 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${
-                  inspectorTab === id ? 'bg-[#2563EB] text-white shadow-sm' : 'text-[#475569] hover:text-[#0F172A]'
+                  inspectorTab === id ? 'bg-[#18181B] text-white shadow-sm' : 'text-[#52525B] hover:text-[#09090B]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -368,7 +378,7 @@ export default function DigitalTwinPage() {
             <div className="space-y-4 flex-1">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-xs font-mono font-semibold text-[#2563EB]">{selectedSensor.sensorId}</div>
+                  <div className="text-xs font-mono font-semibold text-[#09090B]">{selectedSensor.sensorId}</div>
                   <h3 className="text-base font-semibold text-[#0F172A] truncate mt-0.5">{selectedSensor.name}</h3>
                   <div className="text-xs text-[#64748B]">
                     {selectedSensor.hardwareModel} • {selectedSensor.zoneId}
@@ -508,7 +518,7 @@ export default function DigitalTwinPage() {
                       <span className="font-mono font-semibold text-[#0F172A]">{selectedFan.fanSpeedPercent}%</span>
                     </div>
                   </div>
-                  {selectedZone && (
+                  {selectedZone && canManageFans && (
                     <button
                       onClick={() => handleFanToggle(selectedZone)}
                       className="mono-btn-primary w-full py-2.5 text-xs"
@@ -534,12 +544,14 @@ export default function DigitalTwinPage() {
                 <StatusBadge status={selectedZone.status} />
               </div>
               <p className="text-[13px] text-[#64748B] leading-relaxed">{selectedZone.description}</p>
-              <button
-                onClick={() => handleFanToggle(selectedZone)}
-                className="mono-btn-primary w-full py-2.5 text-xs"
-              >
-                {selectedZone.ventilationActive ? 'Return Fan to Baseline Idle' : 'Boost Zone Ventilation (100%)'}
-              </button>
+              {canManageFans && (
+                <button
+                  onClick={() => handleFanToggle(selectedZone)}
+                  className="mono-btn-primary w-full py-2.5 text-xs"
+                >
+                  {selectedZone.ventilationActive ? 'Return Fan to Baseline Idle' : 'Boost Zone Ventilation (100%)'}
+                </button>
+              )}
             </div>
           )}
 

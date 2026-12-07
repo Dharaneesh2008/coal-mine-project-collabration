@@ -2,28 +2,12 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import api from '../services/api';
 import { getSocket } from '../services/socket';
 import { useAuth } from './AuthContext';
-import { ROLES } from '../utils/roleConfig';
+import { getAllowedZones, hasPerm, isWorkerRole, isZoneRestricted } from '../utils/roleConfig';
 
 const MineContext = createContext(null);
 
-function sanitizeWorkerForSupervisor(w) {
-  return {
-    _id: w._id,
-    workerId: w.workerId,
-    name: w.name,
-    rfidUid: w.rfidUid,
-    designation: w.designation,
-    assignedZoneId: w.assignedZoneId,
-    isInsideMine: w.isInsideMine,
-    status: w.status,
-    lastCheckpoint: w.lastCheckpoint,
-    lastScanTime: w.lastScanTime,
-  };
-}
-
 export function MineProvider({ children }) {
   const { isAuthenticated, user } = useAuth();
-  const role = user?.role;
 
   const [mineStatus, setMineStatus] = useState(null);
   const [sensors, setSensors] = useState([]);
@@ -35,8 +19,13 @@ export function MineProvider({ children }) {
   const [socketConnected, setSocketConnected] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  const canSeeWorkers = Boolean(user && !isWorkerRole(user) && (hasPerm(user, 'workers', 'view') || hasPerm(user, 'digitalTwin', 'view')));
+  const canSeeAlerts = Boolean(user && (hasPerm(user, 'alerts', 'view') || hasPerm(user, 'dashboard', 'view')));
+  const canSeeSensors = Boolean(user && !isWorkerRole(user) && (hasPerm(user, 'sensors', 'view') || hasPerm(user, 'digitalTwin', 'view')));
+  const canSeeOps = Boolean(user && !isWorkerRole(user) && (hasPerm(user, 'alerts', 'view') || hasPerm(user, 'dashboard', 'view') || hasPerm(user, 'mineZones', 'view')));
+
   const refreshAll = useCallback(async () => {
-    if (!isAuthenticated || !role) {
+    if (!isAuthenticated || !user) {
       setMineStatus(null);
       setSensors([]);
       setZones([]);
@@ -48,21 +37,19 @@ export function MineProvider({ children }) {
 
     setLoading(true);
     try {
-      const canSeeWorkers = role === ROLES.SUPER_ADMIN || role === ROLES.MINE_ADMIN || role === ROLES.MINE_SUPERVISOR;
-      const canSeeAlerts = role === ROLES.SUPER_ADMIN || role === ROLES.SAFETY_OFFICER || role === ROLES.MINE_SUPERVISOR;
-      const canSeeSensors = role === ROLES.SUPER_ADMIN || role === ROLES.SAFETY_OFFICER;
-
       const [statusRes, workersRes, alertsRes, opsRes] = await Promise.all([
-        api.get('/mine/status'),
+        api.get('/mine/status').catch(() => ({ data: null })),
         canSeeWorkers ? api.get('/workers').catch(() => ({ data: { workers: [] } })) : Promise.resolve({ data: { workers: [] } }),
         canSeeAlerts ? api.get('/alerts?limit=50').catch(() => ({ data: { alerts: [] } })) : Promise.resolve({ data: { alerts: [] } }),
-        api.get('/operations').catch(() => ({ data: { tasks: [] } })),
+        canSeeOps ? api.get('/operations').catch(() => ({ data: { tasks: [] } })) : Promise.resolve({ data: { tasks: [] } }),
       ]);
 
-      setMineStatus(statusRes.data);
-      setZones(statusRes.data.zones || []);
-      setSensors(canSeeSensors ? statusRes.data.sensors || [] : []);
-      if (statusRes.data.simulator) setSimStatus(statusRes.data.simulator);
+      if (statusRes.data) {
+        setMineStatus(statusRes.data);
+        setZones(statusRes.data.zones || []);
+        setSensors(canSeeSensors ? statusRes.data.sensors || [] : []);
+        if (statusRes.data.simulator) setSimStatus(statusRes.data.simulator);
+      }
       setWorkers(workersRes.data.workers || []);
       setAlerts(alertsRes.data.alerts || []);
       setOperations(opsRes.data.tasks || []);
@@ -71,10 +58,10 @@ export function MineProvider({ children }) {
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated, role]);
+  }, [isAuthenticated, user, canSeeWorkers, canSeeAlerts, canSeeSensors, canSeeOps]);
 
   useEffect(() => {
-    if (!isAuthenticated || !role) {
+    if (!isAuthenticated || !user) {
       setMineStatus(null);
       setSensors([]);
       setZones([]);
@@ -86,16 +73,17 @@ export function MineProvider({ children }) {
 
     refreshAll();
 
-    const canSeeWorkers = role === ROLES.SUPER_ADMIN || role === ROLES.MINE_ADMIN || role === ROLES.MINE_SUPERVISOR;
-    const canSeeAlerts = role === ROLES.SUPER_ADMIN || role === ROLES.SAFETY_OFFICER || role === ROLES.MINE_SUPERVISOR;
-    const canSeeSensors = role === ROLES.SUPER_ADMIN || role === ROLES.SAFETY_OFFICER;
+    const zoneAllowed = (zId) => {
+      if (!isZoneRestricted(user)) return true;
+      return getAllowedZones(user).includes(zId);
+    };
 
     const socket = getSocket();
     const onConnect = () => setSocketConnected(true);
     const onDisconnect = () => setSocketConnected(false);
 
     const onSensorUpdate = ({ sensor }) => {
-      if (!sensor || !canSeeSensors) return;
+      if (!sensor || !canSeeSensors || !zoneAllowed(sensor.zoneId)) return;
       setSensors((prev) => {
         const exists = prev.some((s) => s.sensorId === sensor.sensorId);
         return exists ? prev.map((s) => (s.sensorId === sensor.sensorId ? sensor : s)) : [...prev, sensor];
@@ -103,16 +91,15 @@ export function MineProvider({ children }) {
     };
 
     const onZoneUpdate = (zone) => {
-      if (!zone) return;
+      if (!zone || !zoneAllowed(zone.zoneId)) return;
       setZones((prev) => prev.map((z) => (z.zoneId === zone.zoneId ? zone : z)));
     };
 
     const onWorkerUpdate = (worker) => {
-      if (!worker || !canSeeWorkers) return;
-      const safeWorker = role === ROLES.MINE_SUPERVISOR ? sanitizeWorkerForSupervisor(worker) : worker;
+      if (!worker || !canSeeWorkers || !zoneAllowed(worker.assignedZoneId)) return;
       setWorkers((prev) => {
-        const exists = prev.some((w) => w.workerId === safeWorker.workerId);
-        return exists ? prev.map((w) => (w.workerId === safeWorker.workerId ? safeWorker : w)) : [...prev, safeWorker];
+        const exists = prev.some((w) => w.workerId === worker.workerId);
+        return exists ? prev.map((w) => (w.workerId === worker.workerId ? worker : w)) : [...prev, worker];
       });
     };
 
@@ -122,16 +109,12 @@ export function MineProvider({ children }) {
     };
 
     const onAlertNew = (alert) => {
-      if (!alert || !canSeeAlerts) return;
+      if (!alert || !canSeeAlerts || !zoneAllowed(alert.zoneId)) return;
       setAlerts((prev) => [alert, ...prev.filter((a) => a.alertId !== alert.alertId)].slice(0, 100));
     };
 
     const onAlertUpdate = (alert) => {
-      if (!alert || !canSeeAlerts) return;
-      if (role === ROLES.MINE_SUPERVISOR && alert.status === 'RESOLVED') {
-        setAlerts((prev) => prev.filter((a) => a.alertId !== alert.alertId));
-        return;
-      }
+      if (!alert || !canSeeAlerts || !zoneAllowed(alert.zoneId)) return;
       setAlerts((prev) => {
         const exists = prev.some((a) => a.alertId === alert.alertId);
         return exists
@@ -155,22 +138,13 @@ export function MineProvider({ children }) {
       }
       refreshAll();
     };
-    const onMineReset = () => {
-      refreshAll();
-    };
-
-    const roleOpsMap = {
-      [ROLES.MINE_ADMIN]: ['MAINTENANCE', 'ESCALATION'],
-      [ROLES.SAFETY_OFFICER]: ['INSPECTION', 'ESCALATION'],
-      [ROLES.MINE_SUPERVISOR]: ['SHIFT_HANDOVER', 'ESCALATION'],
-    };
+    const onMineReset = () => refreshAll();
 
     const onOperationsUpdate = ({ action, task, taskId }) => {
+      if (!canSeeOps) return;
       if (action === 'deleted' && taskId) {
         setOperations((prev) => prev.filter((t) => t.taskId !== taskId));
-      } else if (task) {
-        const allowedTypes = roleOpsMap[role];
-        if (allowedTypes && !allowedTypes.includes(task.type)) return;
+      } else if (task && zoneAllowed(task.zoneId)) {
         setOperations((prev) => {
           const exists = prev.some((t) => t.taskId === task.taskId);
           return exists ? prev.map((t) => (t.taskId === task.taskId ? task : t)) : [task, ...prev];
@@ -218,7 +192,7 @@ export function MineProvider({ children }) {
       socket.off('mine:reset', onMineReset);
       socket.off('operations:update', onOperationsUpdate);
     };
-  }, [isAuthenticated, role, refreshAll]);
+  }, [isAuthenticated, user, refreshAll, canSeeWorkers, canSeeAlerts, canSeeSensors, canSeeOps]);
 
   return (
     <MineContext.Provider

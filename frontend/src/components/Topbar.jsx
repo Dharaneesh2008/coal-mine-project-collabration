@@ -1,34 +1,36 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Bell, ChevronRight, ExternalLink, LogOut, Menu, Search, Settings, ShieldCheck } from 'lucide-react';
+import { Bell, ChevronRight, ExternalLink, LogOut, MapPin, Menu, Search, Settings, ShieldCheck } from 'lucide-react';
 import NotificationPanel from './NotificationPanel';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { openExternalSimulator } from '../utils/externalSimulator';
 import {
-  canAcknowledgeAlerts,
-  canControlSimulator,
-  canProvisionDevices,
+  getAllowedZones,
   getRoleMeta,
-  ROLES,
+  hasPerm,
+  isSuperAdminUser,
+  isWorkerRole,
+  isZoneRestricted,
 } from '../utils/roleConfig';
 
 const ROUTE_TITLES = {
+  '/overview': 'Mine Overview',
   '/digital-twin': '3D Digital Twin',
-  '/users': 'User & Role Access',
-  '/analytics': 'Analytics',
-  '/settings': 'Settings',
-  '/workers': 'Worker Monitoring',
-  '/equipment': 'Equipment Monitoring',
-  '/hardware': 'ESP32 Hardware Gateway',
-  '/sensors': 'Live Sensors',
+  '/zones': 'Mine Zones & Assignments',
+  '/sensors': 'Sensors & Telemetry',
+  '/workers': 'Workers Registry',
+  '/equipment': 'Equipment & Ventilation',
   '/alerts': 'Alerts & Incidents',
+  '/shift-log': 'RFID Checkpoint Log',
+  '/analytics': 'Analytics',
   '/history': 'Historical Data',
-  '/reports': 'Reports',
-  '/shift-log': 'RFID Gate Log',
-  '/admin-module': 'Mine Administrator Module',
-  '/safety-module': 'Safety Officer Module',
-  '/supervisor-module': 'Supervisor Module',
+  '/reports': 'Reports & Exports',
+  '/hardware': 'ESP32 & Hardware Gateway',
+  '/users': 'User Management',
+  '/roles': 'Roles & Permissions',
+  '/audit-logs': 'Audit Logs',
+  '/settings': 'System Settings',
 };
 
 export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
@@ -42,6 +44,7 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
   const [profileOpen, setProfileOpen] = useState(false);
 
   const searchRef = useRef(null);
+  const searchInputRef = useRef(null);
   const notifRef = useRef(null);
   const profileRef = useRef(null);
 
@@ -51,201 +54,208 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
       if (notifRef.current && !notifRef.current.contains(e.target)) setNotifOpen(false);
       if (profileRef.current && !profileRef.current.contains(e.target)) setProfileOpen(false);
     };
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setSearchOpen(true);
+      } else if (e.key === 'Escape') {
+        setSearchOpen(false);
+        setNotifOpen(false);
+        setProfileOpen(false);
+      }
+    };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
-  const role = user?.role;
-  const roleMeta = getRoleMeta(role);
+  const roleMeta = getRoleMeta(user);
   const pageTitle = location.pathname === '/' ? roleMeta.homeTitle : ROUTE_TITLES[location.pathname] || roleMeta.homeTitle;
   const unreadAlertsCount = alerts.filter((a) => a.status !== 'RESOLVED').length;
 
-  const isSuperAdmin = canControlSimulator(role);
-  const isMineAdmin = canProvisionDevices(role);
-  const showAlertsBell = role === ROLES.SAFETY_OFFICER || role === ROLES.MINE_SUPERVISOR || role === ROLES.SUPER_ADMIN;
-
-  const searchPlaceholder =
-    role === ROLES.MINE_ADMIN
-      ? 'Search workers or mine zones...'
-      : role === ROLES.SAFETY_OFFICER
-      ? 'Search gas sensors or active hazards...'
-      : role === ROLES.MINE_SUPERVISOR
-      ? 'Search shift crew or checkpoint gates...'
-      : 'Search mine sectors or sensors...';
+  const isSuper = isSuperAdminUser(user);
+  const showSimButton = hasPerm(user, 'settings', 'manage');
+  const canOpenHardware = hasPerm(user, 'integrations', 'view');
+  const canOpenSettings = hasPerm(user, 'settings', 'view');
+  const showAlertsBell = hasPerm(user, 'alerts', 'view') && !isWorkerRole(user);
+  const zoneRestricted = isZoneRestricted(user);
+  const allowedZonesText = getAllowedZones(user).join(', ');
 
   const searchResults = useMemo(() => {
     const q = globalQuery.trim().toLowerCase();
-    if (!q) return [];
+    if (!q || isWorkerRole(user)) return [];
     const results = [];
 
-    if (role === ROLES.SUPER_ADMIN) {
+    if (hasPerm(user, 'sensors', 'view')) {
       sensors.forEach((s) => {
         if (s.sensorId.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)) {
           const valText = s.status === 'OFFLINE' || s.deviceId === 'AWAITING-WOKWI' ? 'Awaiting Wokwi' : `${s.latestValue} ${s.unit}`;
           results.push({ type: 'Sensor', label: `${s.sensorId} — ${s.name}`, sub: `${valText} • ${s.zoneId}`, to: '/sensors' });
         }
       });
+    }
+    if (hasPerm(user, 'workers', 'view')) {
       workers.forEach((w) => {
         if (w.workerId.toLowerCase().includes(q) || w.name.toLowerCase().includes(q)) {
           results.push({ type: 'Worker', label: `${w.workerId} — ${w.name}`, sub: `${w.designation} • ${w.assignedZoneId}`, to: '/workers' });
         }
       });
+    }
+    if (hasPerm(user, 'alerts', 'view')) {
       alerts.forEach((a) => {
         if (a.alertId.toLowerCase().includes(q) || a.title.toLowerCase().includes(q)) {
           results.push({ type: 'Alert', label: `${a.alertId} — ${a.title}`, sub: `${a.zoneId} • ${a.severity}`, to: '/alerts' });
         }
       });
+    }
+    if (hasPerm(user, 'mineZones', 'view') || hasPerm(user, 'digitalTwin', 'view')) {
       zones.forEach((z) => {
         if (z.zoneId.toLowerCase().includes(q) || z.name.toLowerCase().includes(q)) {
-          results.push({ type: 'Zone', label: `${z.zoneId} — ${z.name}`, sub: `Depth ${z.depthMeters}m • ${z.status}`, to: `/digital-twin?zone=${z.zoneId}` });
-        }
-      });
-    } else if (role === ROLES.MINE_ADMIN) {
-      workers.forEach((w) => {
-        if (w.workerId.toLowerCase().includes(q) || w.name.toLowerCase().includes(q)) {
-          results.push({ type: 'Worker', label: `${w.workerId} — ${w.name}`, sub: `${w.designation} • ${w.assignedZoneId}`, to: '/workers' });
-        }
-      });
-      zones.forEach((z) => {
-        if (z.zoneId.toLowerCase().includes(q) || z.name.toLowerCase().includes(q)) {
-          results.push({ type: 'Sector', label: `${z.zoneId} — ${z.name}`, sub: `Fan ${z.fanSpeedPercent ?? 0}% • ${z.status}`, to: '/equipment' });
-        }
-      });
-    } else if (role === ROLES.SAFETY_OFFICER) {
-      sensors.forEach((s) => {
-        if (s.sensorId.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)) {
-          const valText = s.status === 'OFFLINE' || s.deviceId === 'AWAITING-WOKWI' ? 'Awaiting Wokwi' : `${s.latestValue} ${s.unit}`;
-          results.push({ type: 'Sensor', label: `${s.sensorId} — ${s.name}`, sub: `${valText} • ${s.zoneId}`, to: '/sensors' });
-        }
-      });
-      alerts.forEach((a) => {
-        if (a.alertId.toLowerCase().includes(q) || a.title.toLowerCase().includes(q)) {
-          results.push({ type: 'Alert', label: `${a.alertId} — ${a.title}`, sub: `${a.zoneId} • ${a.severity}`, to: '/alerts' });
-        }
-      });
-    } else if (role === ROLES.MINE_SUPERVISOR) {
-      workers.forEach((w) => {
-        if (w.workerId.toLowerCase().includes(q) || w.name.toLowerCase().includes(q)) {
-          results.push({ type: 'Crew', label: `${w.workerId} — ${w.name}`, sub: `${w.assignedZoneId} • ${w.isInsideMine ? 'Inside' : 'Surface'}`, to: '/' });
-        }
-      });
-      zones.forEach((z) => {
-        if (z.zoneId.toLowerCase().includes(q) || z.name.toLowerCase().includes(q)) {
-          results.push({ type: 'Gate', label: `${z.zoneId} — ${z.name}`, sub: `Shift checkpoint status: ${z.status}`, to: '/shift-log' });
+          results.push({
+            type: 'Zone',
+            label: `${z.zoneId} — ${z.name}`,
+            sub: `Depth ${z.depthMeters}m • ${z.status}`,
+            to: hasPerm(user, 'digitalTwin', 'view') ? `/digital-twin?zone=${z.zoneId}` : '/zones',
+          });
         }
       });
     }
 
     return results.slice(0, 8);
-  }, [globalQuery, role, sensors, workers, alerts, zones]);
+  }, [globalQuery, user, sensors, workers, alerts, zones]);
 
   const handleAck = async (alertId) => {
     try {
       await api.post(`/alerts/${alertId}/acknowledge`);
       refreshAll();
     } catch {
-      // handled inline
+      // handled cleanly by RBAC
     }
   };
-
-  const notifFooter =
-    role === ROLES.SUPER_ADMIN || role === ROLES.SAFETY_OFFICER
-      ? { to: '/alerts', label: 'Open Alerts & Incidents' }
-      : { to: '/', label: 'Manage in Shift Operations' };
 
   const modeBadgeContent = (
     <>
       <span className={`h-2 w-2 rounded-full ${socketConnected ? 'bg-[#16A34A]' : 'bg-[#D97706]'}`} />
       <span>{socketConnected ? 'Live' : 'Syncing'}</span>
-      <span className="text-[#CBD5E1]">•</span>
-      <span className="text-[#0891B2] font-mono font-semibold text-[11px]">
+      <span className="text-[#D4D4D8]">•</span>
+      <span className="text-[#09090B] font-mono font-semibold text-[11px]">
         {mineStatus?.dataMode === 'HARDWARE' ? 'WOKWI / HW' : 'SIMULATION'}
       </span>
     </>
   );
 
   return (
-    <header className="no-print sticky top-0 z-20 h-16 px-4 lg:px-6 bg-white/95 backdrop-blur-sm border-b border-[#E2E8F0] flex items-center justify-between gap-4">
+    <header className="no-print sticky top-0 z-20 h-16 px-4 lg:px-6 bg-white/95 backdrop-blur-md border-b border-[#E4E4E7] flex items-center justify-between gap-4">
       <div className="flex items-center gap-3 min-w-0">
         <button
           onClick={onOpenMobileMenu}
-          className="lg:hidden p-2 rounded-lg bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#E2E8F0] text-[#0F172A]"
+          className="lg:hidden p-2 rounded-lg bg-[#FAFAFA] hover:bg-[#F4F4F5] border border-[#E4E4E7] text-[#09090B]"
           aria-label="Open navigation menu"
         >
           <Menu className="h-4 w-4" />
         </button>
 
         <div className="flex items-center gap-2 text-sm min-w-0">
-          <span className="hidden sm:inline text-[#64748B]">Smart Mine</span>
-          <ChevronRight className="hidden sm:inline h-4 w-4 text-[#94A3B8]" />
-          <span className="font-semibold text-[#0F172A] truncate">{pageTitle}</span>
+          <span className="hidden sm:inline text-[#71717A] font-medium">Smart Mine</span>
+          <ChevronRight className="hidden sm:inline h-4 w-4 text-[#A1A1AA]" />
+          <span className="font-semibold text-[#09090B] truncate">{pageTitle}</span>
         </div>
       </div>
 
-      {/* Role-Scoped Search */}
-      <div ref={searchRef} className="hidden md:block relative w-full max-w-md">
-        <Search className="h-4 w-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="text"
-          value={globalQuery}
-          onFocus={() => setSearchOpen(true)}
-          onChange={(e) => {
-            setGlobalQuery(e.target.value);
-            setSearchOpen(true);
-          }}
-          placeholder={searchPlaceholder}
-          className="mono-input w-full pl-10 pr-4 py-2 text-[13px]"
-        />
-        {searchOpen && searchResults.length > 0 && (
-          <div className="absolute left-0 right-0 top-11 rounded-xl bg-white border border-[#E2E8F0] shadow-xl overflow-hidden z-50 divide-y divide-[#E2E8F0]">
-            {searchResults.map((item, idx) => (
-              <button
-                key={idx}
-                onClick={() => {
-                  navigate(item.to);
-                  setSearchOpen(false);
-                  setGlobalQuery('');
-                }}
-                className="w-full px-4 py-2.5 text-left hover:bg-[#EFF6FF] flex items-center justify-between gap-3 transition-colors"
-              >
-                <div className="min-w-0">
-                  <div className="text-[13px] font-medium text-[#0F172A] truncate">{item.label}</div>
-                  <div className="text-xs text-[#64748B] truncate">{item.sub}</div>
+      {/* Permission-Filtered Search */}
+      {!isWorkerRole(user) ? (
+        <div ref={searchRef} className="hidden md:block relative w-full max-w-md">
+          <Search className="h-4 w-4 text-[#71717A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={globalQuery}
+            onFocus={() => setSearchOpen(true)}
+            onChange={(e) => {
+              setGlobalQuery(e.target.value);
+              setSearchOpen(true);
+            }}
+            placeholder="Search authorized sensors, zones, or records..."
+            className="mono-input w-full pl-10 pr-16 py-2 text-[13px]"
+          />
+          <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 rounded border border-[#E4E4E7] bg-white text-[10px] font-mono text-[#71717A] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+            Ctrl K
+          </kbd>
+
+          {searchOpen && globalQuery.trim() && (
+            <div className="absolute left-0 right-0 top-11 rounded-xl bg-white border border-[#E4E4E7] shadow-xl overflow-hidden z-50 divide-y divide-[#E4E4E7]">
+              {searchResults.length === 0 ? (
+                <div className="px-4 py-4 text-xs text-[#71717A] text-center">
+                  No authorized records match &ldquo;{globalQuery}&rdquo;
                 </div>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] shrink-0">
-                  {item.type}
-                </span>
-              </button>
-            ))}
+              ) : (
+                searchResults.map((item, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => {
+                      navigate(item.to);
+                      setSearchOpen(false);
+                      setGlobalQuery('');
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-[#F4F4F5] flex items-center justify-between gap-3 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-medium text-[#09090B] truncate">{item.label}</div>
+                      <div className="text-xs text-[#71717A] truncate">{item.sub}</div>
+                    </div>
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#F4F4F5] border border-[#E4E4E7] text-[#18181B] shrink-0">
+                      {item.type}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="hidden md:flex items-center gap-2 text-xs text-[#52525B] bg-[#FAFAFA] px-3 py-1.5 rounded-lg border border-[#E4E4E7]">
+          <MapPin className="h-3.5 w-3.5 text-[#09090B]" />
+          <span>Assigned Sector:</span>
+          <span className="font-mono font-semibold text-[#09090B]">{allowedZonesText}</span>
+        </div>
+      )}
+
+      {/* Right Controls */}
+      <div className="flex items-center gap-2 shrink-0">
+        {zoneRestricted && !isWorkerRole(user) && (
+          <div className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#18181B] text-white text-[11px] font-mono font-medium">
+            <MapPin className="h-3 w-3 text-[#A1A1AA]" />
+            <span>{allowedZonesText}</span>
           </div>
         )}
-      </div>
 
-      {/* Right Controls Strictly Scoped to Role */}
-      <div className="flex items-center gap-2.5 shrink-0">
-        {isSuperAdmin && (
+        {showSimButton && (
           <button
             type="button"
             onClick={openExternalSimulator}
             title="Open external Sensor Simulator control page in a new window"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-medium shadow-sm transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium shadow-sm transition-colors"
           >
             <ExternalLink className="h-3.5 w-3.5" />
             <span className="hidden md:inline">Sensor Simulator</span>
           </button>
         )}
 
-        {isMineAdmin ? (
+        {canOpenHardware ? (
           <button
             type="button"
             onClick={() => navigate('/hardware')}
             title="Open ESP32 & Wokwi Hardware Gateway"
-            className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#E2E8F0] text-xs font-medium text-[#0F172A] transition-colors"
+            className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#FAFAFA] hover:bg-[#F4F4F5] border border-[#E4E4E7] text-xs font-medium text-[#09090B] transition-colors"
           >
             {modeBadgeContent}
           </button>
         ) : (
-          <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-xs font-medium text-[#0F172A]">
+          <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs font-medium text-[#09090B]">
             {modeBadgeContent}
           </div>
         )}
@@ -254,7 +264,7 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
           <div ref={notifRef} className="relative">
             <button
               onClick={() => setNotifOpen((v) => !v)}
-              className="relative p-2 rounded-lg bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#E2E8F0] text-[#0F172A] transition-colors"
+              className="relative p-2 rounded-lg bg-[#FAFAFA] hover:bg-[#F4F4F5] border border-[#E4E4E7] text-[#09090B] transition-colors"
               aria-label="Notifications"
             >
               <Bell className="h-4 w-4" />
@@ -268,9 +278,9 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
               open={notifOpen}
               onClose={() => setNotifOpen(false)}
               alerts={alerts}
-              onAcknowledge={canAcknowledgeAlerts(role) ? handleAck : null}
-              footerTo={notifFooter.to}
-              footerLabel={notifFooter.label}
+              onAcknowledge={hasPerm(user, 'alerts', 'edit') ? handleAck : null}
+              footerTo="/alerts"
+              footerLabel="Open Alerts & Incidents"
             />
           </div>
         )}
@@ -278,78 +288,58 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
         <div ref={profileRef} className="relative">
           <button
             onClick={() => setProfileOpen((v) => !v)}
-            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#E2E8F0] transition-colors"
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#FAFAFA] hover:bg-[#F4F4F5] border border-[#E4E4E7] transition-colors"
           >
-            <div className="h-6 w-6 rounded-md bg-[#0F172A] text-[#38BDF8] flex items-center justify-center text-xs font-semibold">
+            <div className="h-6 w-6 rounded-md bg-[#09090B] text-white flex items-center justify-center text-xs font-mono font-semibold">
               {(user?.name || 'U').slice(0, 1).toUpperCase()}
             </div>
-            <span className="hidden sm:inline text-xs font-medium text-[#0F172A] max-w-[120px] truncate">
-              {user?.name || 'Operator'}
-            </span>
+            <div className="hidden sm:flex flex-col items-start leading-tight">
+              <span className="text-xs font-semibold text-[#09090B] max-w-[120px] truncate">{user?.name || 'Operator'}</span>
+              <span className="text-[10px] font-mono text-[#71717A] max-w-[120px] truncate">{user?.role}</span>
+            </div>
           </button>
 
           {profileOpen && (
-            <div className="absolute right-0 top-12 w-60 rounded-xl bg-white border border-[#E2E8F0] shadow-xl overflow-hidden z-50">
-              <div className="px-4 py-3 border-b border-[#E2E8F0] bg-[#F8FAFC]">
-                <div className="text-sm font-semibold text-[#0F172A] truncate">{user?.name}</div>
-                <div className="text-xs text-[#64748B] truncate">{user?.email}</div>
-                <div className="text-[11px] font-mono text-[#2563EB] font-semibold mt-1">{user?.role}</div>
+            <div className="absolute right-0 top-12 w-64 rounded-xl bg-white border border-[#E4E4E7] shadow-xl overflow-hidden z-50">
+              <div className="px-4 py-3 border-b border-[#E4E4E7] bg-[#FAFAFA]">
+                <div className="text-sm font-semibold text-[#09090B] truncate">{user?.name}</div>
+                <div className="text-xs text-[#71717A] truncate">{user?.email}</div>
+                <div className="mt-1.5 inline-flex items-center px-2 py-0.5 rounded bg-[#18181B] text-white text-[10px] font-mono font-semibold">
+                  {user?.role}
+                </div>
               </div>
               <div className="p-2 space-y-1 text-xs">
-                <div className="px-2.5 py-1.5 rounded-md bg-[#F8FAFC] border border-[#E2E8F0] text-[11px] text-[#475569] flex items-center gap-1.5">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[#0891B2] shrink-0" />
-                  <span className="truncate">Scope: {roleMeta.badge}</span>
+                <div className="px-2.5 py-1.5 rounded-md bg-[#FAFAFA] border border-[#E4E4E7] text-[11px] text-[#52525B] flex items-center gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#09090B] shrink-0" />
+                  <span className="truncate">Zones: {allowedZonesText || 'ALL'}</span>
                 </div>
-                {isSuperAdmin && (
-                  <>
-                    <button
-                      onClick={() => {
-                        setProfileOpen(false);
-                        navigate('/settings');
-                      }}
-                      className="w-full px-3 py-2 rounded-md text-left text-[#0F172A] hover:bg-[#EFF6FF] flex items-center gap-2"
-                    >
-                      <Settings className="h-3.5 w-3.5 text-[#64748B]" /> Platform Settings
-                    </button>
-                    <div className="pt-1 mt-1 border-t border-[#E2E8F0]">
-                      <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
-                        Inspect Role Modules
-                      </div>
-                      <button
-                        onClick={() => {
-                          setProfileOpen(false);
-                          navigate('/admin-module');
-                        }}
-                        className="w-full px-3 py-1.5 rounded-md text-left text-[#0F172A] hover:bg-[#EFF6FF]"
-                      >
-                        Mine Admin Module
-                      </button>
-                      <button
-                        onClick={() => {
-                          setProfileOpen(false);
-                          navigate('/safety-module');
-                        }}
-                        className="w-full px-3 py-1.5 rounded-md text-left text-[#0F172A] hover:bg-[#EFF6FF]"
-                      >
-                        Safety Officer Module
-                      </button>
-                      <button
-                        onClick={() => {
-                          setProfileOpen(false);
-                          navigate('/supervisor-module');
-                        }}
-                        className="w-full px-3 py-1.5 rounded-md text-left text-[#0F172A] hover:bg-[#EFF6FF]"
-                      >
-                        Supervisor Module
-                      </button>
-                    </div>
-                  </>
+                {canOpenSettings && (
+                  <button
+                    onClick={() => {
+                      setProfileOpen(false);
+                      navigate('/settings');
+                    }}
+                    className="w-full px-3 py-2 rounded-md text-left text-[#09090B] hover:bg-[#F4F4F5] flex items-center gap-2"
+                  >
+                    <Settings className="h-3.5 w-3.5 text-[#71717A]" /> System Settings
+                  </button>
+                )}
+                {isSuper && (
+                  <button
+                    onClick={() => {
+                      setProfileOpen(false);
+                      navigate('/roles');
+                    }}
+                    className="w-full px-3 py-2 rounded-md text-left text-[#09090B] hover:bg-[#F4F4F5] flex items-center gap-2"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#71717A]" /> Roles &amp; Permissions
+                  </button>
                 )}
                 <button
                   onClick={onLogout}
                   className="w-full px-3 py-2 rounded-md text-left text-[#DC2626] hover:bg-[#FEF2F2] flex items-center gap-2"
                 >
-                  <LogOut className="h-3.5 w-3.5" /> Switch Role / Sign Out
+                  <LogOut className="h-3.5 w-3.5" /> Sign Out
                 </button>
               </div>
             </div>

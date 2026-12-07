@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -8,35 +8,57 @@ import {
   Shield,
   X,
 } from 'lucide-react';
-import { getRoleMeta, getSidebarNavForRole } from '../utils/roleConfig';
+import { getRoleMeta, getSidebarNavForUser } from '../utils/roleConfig';
+
+function getNavGroup(to) {
+  if (['/analytics', '/history', '/reports'].includes(to)) return 'Intelligence & Audits';
+  if (['/hardware', '/users', '/roles', '/audit-logs', '/settings'].includes(to)) return 'Governance & System';
+  return 'Mine Operations';
+}
 
 function SidebarContent({
   collapsed,
   onToggleCollapse,
   activeAlertsCount,
+  criticalAlertsCount = 0,
   user,
   onLogout,
   onNavClick,
   isMobile = false,
   onCloseMobile,
 }) {
-  const navItems = getSidebarNavForRole(user?.role);
-  const roleMeta = getRoleMeta(user?.role);
+  const navItems = getSidebarNavForUser(user);
+  const roleMeta = getRoleMeta(user);
+
+  const groupedNav = useMemo(() => {
+    const groups = [];
+    const seen = new Map();
+    for (const item of navItems) {
+      const groupName = getNavGroup(item.to);
+      if (!seen.has(groupName)) {
+        const entry = { name: groupName, items: [] };
+        seen.set(groupName, entry);
+        groups.push(entry);
+      }
+      seen.get(groupName).items.push(item);
+    }
+    return groups;
+  }, [navItems]);
 
   return (
-    <div className="h-full flex flex-col bg-[#0F172A] text-[#F8FAFC] border-r border-[#1E293B] select-none">
+    <div className="h-full flex flex-col bg-[#09090B] text-[#FAFAFA] border-r border-[#27272A] select-none">
       {/* Brand Header */}
-      <div className="h-16 px-4 flex items-center justify-between border-b border-[#1E293B] shrink-0">
+      <div className="h-16 px-4 flex items-center justify-between border-b border-[#27272A] shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-[#2563EB] to-[#0891B2] text-white flex items-center justify-center shrink-0 shadow-sm">
+          <div className="h-9 w-9 rounded-lg bg-white text-[#09090B] flex items-center justify-center shrink-0 shadow-sm">
             <Shield className="h-5 w-5" />
           </div>
           {!collapsed && (
             <div className="min-w-0">
-              <div className="text-sm font-semibold tracking-wide text-white leading-none">
+              <div className="text-sm font-bold tracking-wide text-white leading-none">
                 SMART MINE
               </div>
-              <div className="text-[11px] text-[#38BDF8] font-medium mt-1 truncate">{roleMeta.badge}</div>
+              <div className="text-[11px] text-[#A1A1AA] font-mono mt-1 truncate">{roleMeta.badge}</div>
             </div>
           )}
         </div>
@@ -44,7 +66,7 @@ function SidebarContent({
         {isMobile ? (
           <button
             onClick={onCloseMobile}
-            className="p-1.5 rounded-lg bg-[#1E293B] hover:bg-[#334155] text-[#94A3B8] hover:text-white transition-colors"
+            className="p-1.5 rounded-lg bg-[#18181B] hover:bg-[#27272A] text-[#A1A1AA] hover:text-white transition-colors"
             aria-label="Close navigation menu"
           >
             <X className="h-4 w-4" />
@@ -52,7 +74,7 @@ function SidebarContent({
         ) : (
           <button
             onClick={onToggleCollapse}
-            className="p-1.5 rounded-lg bg-[#1E293B] hover:bg-[#334155] text-[#94A3B8] hover:text-white transition-colors"
+            className="p-1.5 rounded-lg bg-[#18181B] hover:bg-[#27272A] text-[#A1A1AA] hover:text-white transition-colors"
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
@@ -61,74 +83,99 @@ function SidebarContent({
         )}
       </div>
 
-      {/* Navigation List */}
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-        {navItems.map(({ to, label, icon: Icon, end }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={end}
-            onClick={onNavClick}
-            title={collapsed ? label : undefined}
-            className={({ isActive }) =>
-              `group relative flex items-center ${
-                collapsed ? 'justify-center px-2' : 'justify-between px-3'
-              } py-2.5 rounded-lg text-[13px] font-medium transition-colors ${
-                isActive
-                  ? 'bg-[#2563EB] text-white shadow-sm'
-                  : 'text-[#94A3B8] hover:text-white hover:bg-[#1E293B]'
-              }`
-            }
-          >
-            {({ isActive }) => (
-              <>
-                <div className="flex items-center gap-3 min-w-0">
-                  <Icon
-                    className={`h-4 w-4 shrink-0 ${
-                      isActive ? 'text-white' : 'text-[#94A3B8] group-hover:text-[#38BDF8]'
-                    }`}
-                  />
-                  {!collapsed && <span className="truncate">{label}</span>}
-                </div>
-
-                {to === '/alerts' && activeAlertsCount > 0 && (
-                  <span
-                    className={`${
-                      collapsed ? 'absolute -top-0.5 -right-0.5 px-1 text-[10px]' : 'px-2 py-0.5 text-[11px]'
-                    } rounded-full bg-[#DC2626] text-white font-mono font-semibold`}
-                  >
-                    {activeAlertsCount}
-                  </span>
-                )}
-
-                {collapsed && (
-                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-[#0F172A] border border-[#334155] text-xs font-medium text-white whitespace-nowrap shadow-lg z-50">
-                    {label}
-                  </span>
-                )}
-              </>
+      {/* Sectioned Permission-Driven Navigation List */}
+      <nav className="flex-1 overflow-y-auto dark-scroll px-3 py-4 space-y-4">
+        {groupedNav.map((group, idx) => (
+          <div key={group.name} className="space-y-1">
+            {!collapsed ? (
+              <div className="px-3 pb-1 text-[10px] font-mono font-semibold uppercase tracking-widest text-[#52525B]">
+                {group.name}
+              </div>
+            ) : (
+              idx > 0 && <div className="mx-2 my-2 border-t border-[#27272A]" />
             )}
-          </NavLink>
+
+            {group.items.map(({ to, label, icon: Icon, end }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                onClick={onNavClick}
+                title={collapsed ? label : undefined}
+                className={({ isActive }) =>
+                  `group relative flex items-center ${
+                    collapsed ? 'justify-center px-2' : 'justify-between px-3'
+                  } py-2 rounded-lg text-[13px] font-medium transition-all ${
+                    isActive
+                      ? 'bg-white text-[#09090B] font-semibold shadow-sm'
+                      : 'text-[#A1A1AA] hover:text-white hover:bg-[#18181B]'
+                  }`
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Icon
+                        className={`h-4 w-4 shrink-0 ${
+                          isActive ? 'text-[#09090B]' : 'text-[#71717A] group-hover:text-white'
+                        }`}
+                      />
+                      {!collapsed && <span className="truncate">{label}</span>}
+                    </div>
+
+                    {to === '/alerts' && activeAlertsCount > 0 && (
+                      <span
+                        className={`${
+                          collapsed ? 'absolute -top-0.5 -right-0.5 px-1 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+                        } rounded-full ${
+                          criticalAlertsCount > 0 ? 'bg-[#DC2626]' : 'bg-[#D97706]'
+                        } text-white font-mono font-semibold`}
+                      >
+                        {activeAlertsCount}
+                      </span>
+                    )}
+
+                    {to === '/digital-twin' && !collapsed && (
+                      <span className="flex items-center gap-1 text-[10px] font-mono opacity-80">
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            isActive ? 'bg-[#16A34A]' : 'bg-[#22C55E] animate-pulse'
+                          }`}
+                        />
+                        3D
+                      </span>
+                    )}
+
+                    {collapsed && (
+                      <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs font-medium text-white whitespace-nowrap shadow-xl z-50">
+                        {label}
+                      </span>
+                    )}
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </div>
         ))}
       </nav>
 
       {/* Bottom Profile & Sign Out */}
-      <div className="p-3.5 border-t border-[#1E293B] bg-[#0B1120] shrink-0">
+      <div className="p-3.5 border-t border-[#27272A] bg-[#050507] shrink-0">
         {!collapsed ? (
           <div className="flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-9 w-9 rounded-lg bg-[#1E293B] border border-[#334155] text-[#38BDF8] flex items-center justify-center text-xs font-semibold shrink-0">
+              <div className="h-9 w-9 rounded-lg bg-[#18181B] border border-[#27272A] text-white flex items-center justify-center text-xs font-mono font-semibold shrink-0">
                 {(user?.name || 'OP').slice(0, 2).toUpperCase()}
               </div>
               <div className="min-w-0 leading-tight">
-                <div className="text-xs font-medium text-[#F8FAFC] truncate">{user?.name || 'Operator'}</div>
-                <div className="text-[11px] text-[#94A3B8] truncate mt-0.5">{user?.role || 'Mine Supervisor'}</div>
+                <div className="text-xs font-semibold text-white truncate">{user?.name || 'Operator'}</div>
+                <div className="text-[11px] font-mono text-[#A1A1AA] truncate mt-0.5">{user?.role || 'Operator'}</div>
               </div>
             </div>
             <button
               onClick={onLogout}
               title="Sign Out"
-              className="p-2 rounded-lg bg-[#1E293B] hover:bg-[#334155] text-[#94A3B8] hover:text-white transition-colors shrink-0"
+              className="p-2 rounded-lg bg-[#18181B] hover:bg-[#27272A] text-[#A1A1AA] hover:text-white transition-colors shrink-0"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -137,7 +184,7 @@ function SidebarContent({
           <button
             onClick={onLogout}
             title={`Sign Out (${user?.name || 'Operator'})`}
-            className="w-full p-2 rounded-lg bg-[#1E293B] hover:bg-[#334155] text-[#94A3B8] hover:text-white flex items-center justify-center transition-colors"
+            className="w-full p-2 rounded-lg bg-[#18181B] hover:bg-[#27272A] text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors"
           >
             <LogOut className="h-4 w-4" />
           </button>
@@ -153,6 +200,7 @@ export default function Sidebar({
   mobileOpen,
   onCloseMobile,
   activeAlertsCount,
+  criticalAlertsCount = 0,
   user,
   onLogout,
 }) {
@@ -168,6 +216,7 @@ export default function Sidebar({
             collapsed={collapsed}
             onToggleCollapse={onToggleCollapse}
             activeAlertsCount={activeAlertsCount}
+            criticalAlertsCount={criticalAlertsCount}
             user={user}
             onLogout={onLogout}
           />
@@ -182,7 +231,7 @@ export default function Sidebar({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={onCloseMobile}
-              className="fixed inset-0 bg-black/50"
+              className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
             />
             <motion.div
               initial={{ x: '-100%' }}
@@ -194,6 +243,7 @@ export default function Sidebar({
               <SidebarContent
                 collapsed={false}
                 activeAlertsCount={activeAlertsCount}
+                criticalAlertsCount={criticalAlertsCount}
                 user={user}
                 onLogout={onLogout}
                 onNavClick={onCloseMobile}

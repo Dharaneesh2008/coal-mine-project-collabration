@@ -1,8 +1,17 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 
 export default function DetailDrawer({ open, onClose, title, subtitle, badge, children }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   return (
     <AnimatePresence>
       {open && (
@@ -13,26 +22,26 @@ export default function DetailDrawer({ open, onClose, title, subtitle, badge, ch
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={onClose}
-            className="fixed inset-0 z-50 bg-[#0F172A]/45 backdrop-blur-[1px]"
+            className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]"
           />
           <motion.aside
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 28, stiffness: 280 }}
-            className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-md bg-white border-l border-[#E2E8F0] shadow-2xl flex flex-col"
+            className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-md bg-white border-l border-[#E4E4E7] shadow-2xl flex flex-col"
           >
-            <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-start justify-between gap-3 bg-[#F8FAFC]">
+            <div className="px-5 py-4 border-b border-[#E4E4E7] flex items-start justify-between gap-3 bg-[#FAFAFA]">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-base font-semibold text-[#0F172A] truncate">{title}</h3>
+                  <h3 className="text-base font-semibold text-[#09090B] truncate">{title}</h3>
                   {badge}
                 </div>
-                {subtitle && <p className="text-xs text-[#64748B] mt-0.5 truncate">{subtitle}</p>}
+                {subtitle && <p className="text-xs text-[#71717A] mt-0.5 font-mono truncate">{subtitle}</p>}
               </div>
               <button
                 onClick={onClose}
-                className="p-1.5 rounded-lg bg-white hover:bg-[#EFF6FF] border border-[#E2E8F0] text-[#475569] hover:text-[#0F172A]"
+                className="p-1.5 rounded-lg bg-white hover:bg-[#F4F4F5] border border-[#E4E4E7] text-[#52525B] hover:text-[#09090B]"
                 aria-label="Close detail drawer"
               >
                 <X className="h-4 w-4" />

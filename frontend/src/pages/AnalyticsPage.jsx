@@ -72,10 +72,10 @@ export default function AnalyticsPage() {
         subtitle="Multi-zone gas, dust, temperature trends, alert frequency, RFID activity, and ventilation history"
       />
 
-      <div className="px-4 py-2.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E40AF] flex items-center gap-2">
-        <Info className="h-4 w-4 text-[#2563EB] shrink-0" />
+      <div className="px-4 py-2.5 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#27272A] flex items-center gap-2">
+        <Info className="h-4 w-4 text-[#09090B] shrink-0" />
         <span>
-          Charts display persisted MongoDB records (sample size: <strong className="text-[#0F172A] font-mono">{summary?.sampleCount ?? 0}</strong> readings).
+          Charts display persisted MongoDB records (sample size: <strong className="text-[#09090B] font-mono">{summary?.sampleCount ?? 0}</strong> readings).
         </span>
       </div>
 
