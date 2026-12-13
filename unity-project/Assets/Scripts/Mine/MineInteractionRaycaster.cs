@@ -25,7 +25,7 @@ namespace MineTwin.Runtime
                 if (Vector3.Distance(_pointerDownPos, Input.mousePosition) > 6f) return;
 
                 Ray ray = _cam.ScreenPointToRay(Input.mousePosition);
-                if (Physics.Raycast(ray, out RaycastHit hit, 250f))
+                if (Physics.Raycast(ray, out RaycastHit hit, 600f))
                 {
                     var sensor = hit.collider.GetComponentInParent<SensorNodeController>();
                     if (sensor != null)

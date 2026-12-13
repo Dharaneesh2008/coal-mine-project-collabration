@@ -8,6 +8,7 @@ import {
   QrCode,
   ShieldAlert,
   Users,
+  X,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
@@ -34,13 +35,14 @@ export default function MineSupervisorModulePage() {
 
   const handleRfidToggle = async (worker) => {
     const action = worker.isInsideMine ? 'EXIT' : 'ENTRY';
+    const targetZone = worker.currentZoneId || worker.assignedZoneId;
     try {
       await api.post('/rfid/scan', {
         rfidUid: worker.rfidUid,
-        zoneId: worker.assignedZoneId,
+        zoneId: targetZone,
         action,
       });
-      setFeedback(`RFID ${action} logged for ${worker.name} at ${worker.assignedZoneId}.`);
+      setFeedback(`RFID ${action} logged for ${worker.name} at ${targetZone}.`);
       refreshAll();
     } catch (err) {
       setFeedback(err.response?.data?.error || 'RFID checkpoint update failed.');
@@ -98,7 +100,7 @@ export default function MineSupervisorModulePage() {
 
   const filteredWorkers = useMemo(() => {
     if (selectedZone === 'ALL') return workers;
-    return workers.filter((w) => w.assignedZoneId === selectedZone);
+    return workers.filter((w) => (w.currentZoneId || w.assignedZoneId) === selectedZone);
   }, [workers, selectedZone]);
 
   const insideCount = workers.filter((w) => w.isInsideMine).length;
@@ -126,7 +128,9 @@ export default function MineSupervisorModulePage() {
       {feedback && (
         <div className="p-3.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="hover:text-[#09090B] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="hover:text-[#09090B] ml-4" aria-label="Dismiss">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -202,7 +206,7 @@ export default function MineSupervisorModulePage() {
                     <span className="text-xs font-semibold text-[#0F172A] truncate">{w.name}</span>
                   </div>
                   <div className="text-[11px] text-[#64748B] truncate mt-0.5">
-                    {w.designation} • {w.assignedZoneId}
+                    {w.designation} • Cur: {w.isInsideMine ? w.currentZoneId || w.assignedZoneId : 'OUTSIDE'} (HR: {w.assignedZoneId})
                   </div>
                   <div className="mt-1.5 flex items-center gap-1.5">
                     <StatusBadge status={w.status} size="xs" />

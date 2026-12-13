@@ -157,9 +157,11 @@ export default function AlertsPage() {
       </div>
 
       {feedback && (
-        <div className="p-3 rounded-lg bg-white border border-[#E2E8F0] text-xs text-[#0F172A] flex items-center justify-between">
+        <div className="p-3 rounded-lg bg-white border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="text-[#64748B] hover:text-[#0F172A] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4" aria-label="Dismiss">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 

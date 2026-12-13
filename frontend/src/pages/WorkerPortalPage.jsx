@@ -59,18 +59,19 @@ export default function WorkerPortalPage() {
     setSubmittingHazard(true);
     setBanner(null);
     try {
+      const activeZone = dossier?.profile?.currentZoneId || dossier?.profile?.assignedZoneId;
       await api.post('/alerts/report', {
         title: hazardTitle.trim(),
         severity: hazardSeverity,
         category: hazardCategory,
-        zoneId: dossier?.profile?.assignedZoneId,
+        zoneId: activeZone,
         message: hazardMessage.trim() || hazardTitle.trim(),
       });
       setHazardTitle('');
       setHazardMessage('');
       setBanner({
         type: 'success',
-        text: `Hazard report submitted for ${dossier?.profile?.assignedZoneId}. Safety Officer & Supervisor notified.`,
+        text: `Hazard report submitted for ${activeZone}. Safety Officer & Supervisor notified.`,
       });
       await loadDossier();
     } catch (err) {
@@ -115,9 +116,9 @@ export default function WorkerPortalPage() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
-          title="Assigned Work Zone"
-          value={profile.assignedZoneId || '—'}
-          subtitle={`${zone.name || 'Underground Sector'} · ${zone.depthMeters || 0}m depth`}
+          title={profile.isInsideMine ? 'Current Sector (RFID)' : 'Assigned Work Zone'}
+          value={profile.currentZoneId || profile.assignedZoneId || '—'}
+          subtitle={`${zone.name || 'Underground Sector'} · HR: ${profile.assignedZoneId || '—'} · ${zone.depthMeters || 0}m`}
           icon={MapPin}
           tone="neutral"
         />
@@ -207,7 +208,7 @@ export default function WorkerPortalPage() {
               Report Hazard / Emergency
             </h2>
             <span className="text-[11px] font-mono bg-[#18181B] text-white px-2 py-0.5 rounded">
-              {profile.assignedZoneId}
+              {profile.currentZoneId || profile.assignedZoneId}
             </span>
           </div>
 

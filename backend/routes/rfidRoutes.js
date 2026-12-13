@@ -50,24 +50,38 @@ router.post('/scan', authenticateDeviceOrAdmin, async (req, res, next) => {
       return res.status(404).json({ error: 'Worker with matching RFID/ID not found.' });
     }
 
-    const targetZone = zoneId || worker.assignedZoneId || 'ZONE-A';
-    if (req.user && (!canAccessZone(req, worker.assignedZoneId) || !canAccessZone(req, targetZone))) {
+    const targetZone = String(zoneId || worker.currentZoneId || worker.assignedZoneId || 'ZONE-A').toUpperCase().trim();
+    const zoneExists = await MineZone.exists({ zoneId: targetZone });
+    if (!zoneExists) {
+      return res.status(400).json({ error: `Invalid zoneId: ${targetZone}.` });
+    }
+
+    const effectiveWorkerZone = worker.currentZoneId || worker.assignedZoneId;
+    if (
+      req.user &&
+      (!canAccessZone(req, effectiveWorkerZone) && !canAccessZone(req, worker.assignedZoneId)) ||
+      (req.user && !canAccessZone(req, targetZone))
+    ) {
       return res.status(403).json({ error: `Zone access denied: cannot scan RFID for ${targetZone}.` });
     }
 
     const cp = CHECKPOINT_CATALOG[targetZone] || CHECKPOINT_CATALOG['ZONE-A'];
-    const resolvedAction = action || (worker.isInsideMine ? 'EXIT' : 'ENTRY');
+    const resolvedAction = action ? String(action).toUpperCase().trim() : worker.isInsideMine ? 'EXIT' : 'ENTRY';
+    if (!['ENTRY', 'EXIT', 'CHECKPOINT'].includes(resolvedAction)) {
+      return res.status(400).json({ error: `Invalid action "${resolvedAction}". Use ENTRY, EXIT, or CHECKPOINT.` });
+    }
     const now = new Date();
 
     if (resolvedAction === 'EXIT') {
       worker.isInsideMine = false;
       worker.status = 'OUTSIDE';
+      worker.currentZoneId = null;
       worker.lastCheckpoint = checkpointName || 'Surface Portal Exit Gate';
       worker.lastCheckpointCoords = { x: 0, y: 0, z: -4 };
     } else {
       worker.isInsideMine = true;
       worker.status = 'INSIDE_MINE';
-      worker.assignedZoneId = targetZone;
+      worker.currentZoneId = targetZone;
       worker.lastCheckpoint = checkpointName || cp.name;
       worker.lastCheckpointCoords = cp.coords;
     }
@@ -88,7 +102,7 @@ router.post('/scan', authenticateDeviceOrAdmin, async (req, res, next) => {
 
     const zones = await MineZone.find();
     for (const z of zones) {
-      z.activeWorkersCount = await Worker.countDocuments({ assignedZoneId: z.zoneId, isInsideMine: true });
+      z.activeWorkersCount = await Worker.countDocuments({ currentZoneId: z.zoneId, isInsideMine: true });
       await z.save();
       emitEvent('zone:update', z);
     }

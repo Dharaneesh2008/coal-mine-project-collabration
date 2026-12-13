@@ -35,27 +35,54 @@ async function ingestSensorReading({
 }) {
   const sensor = await Sensor.findOne({ sensorId });
   if (!sensor) {
-    throw new Error(`Sensor not found: ${sensorId}`);
+    const err = new Error(`Sensor not found: ${sensorId}`);
+    err.status = 400;
+    throw err;
   }
 
   const settings = await SystemSetting.findOne({ key: 'GLOBAL' });
   const parsedTime = timestamp ? new Date(timestamp) : new Date();
+  if (Number.isNaN(parsedTime.getTime())) {
+    const err = new Error('Invalid timestamp value provided.');
+    err.status = 400;
+    throw err;
+  }
 
   let computedValue = value;
   let computedRaw = rawAdc;
 
   if (computedValue === undefined || computedValue === null) {
     if (computedRaw !== undefined && computedRaw !== null) {
-      computedValue = calibrateFromRawAdc(sensor, Number(computedRaw));
+      const numericRaw = Number(computedRaw);
+      if (!Number.isFinite(numericRaw) || numericRaw < 0) {
+        const err = new Error('rawAdc must be a valid non-negative number.');
+        err.status = 400;
+        throw err;
+      }
+      computedValue = calibrateFromRawAdc(sensor, numericRaw);
     } else {
-      throw new Error('Either calibrated value or rawAdc must be provided.');
+      const err = new Error('Either calibrated value or rawAdc must be provided.');
+      err.status = 400;
+      throw err;
     }
   } else {
-    computedValue = Number(Number(computedValue).toFixed(2));
+    const numericVal = Number(computedValue);
+    if (!Number.isFinite(numericVal)) {
+      const err = new Error('Sensor reading value must be a finite number.');
+      err.status = 400;
+      throw err;
+    }
+    computedValue = Number(numericVal.toFixed(2));
     if (computedRaw === undefined || computedRaw === null) {
       computedRaw = rawAdcFromValue(sensor, computedValue);
     } else {
-      computedRaw = Math.round(Number(computedRaw));
+      const numericRaw = Number(computedRaw);
+      if (!Number.isFinite(numericRaw) || numericRaw < 0) {
+        const err = new Error('rawAdc must be a valid non-negative number.');
+        err.status = 400;
+        throw err;
+      }
+      computedRaw = Math.round(numericRaw);
     }
   }
 

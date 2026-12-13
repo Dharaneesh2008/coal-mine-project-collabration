@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, Cpu, ExternalLink, Play, Pause, Radio, RotateCcw, ShieldAlert, Sliders, User, CheckCircle2, Send } from 'lucide-react';
+import { Bell, Cpu, ExternalLink, Play, Pause, Radio, RotateCcw, ShieldAlert, Sliders, User, CheckCircle2, Send, X } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useMine } from '../contexts/MineContext';
@@ -167,12 +167,14 @@ export default function SettingsPage() {
       </div>
 
       {feedback && (
-        <div className="p-3.5 rounded-lg bg-white border border-[#E2E8F0] text-xs text-[#0F172A] flex items-center justify-between">
+        <div className="p-3.5 rounded-lg bg-white border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0" />
             {feedback}
           </span>
-          <button onClick={() => setFeedback('')} className="text-[#64748B] hover:text-[#0F172A] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4" aria-label="Dismiss">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 

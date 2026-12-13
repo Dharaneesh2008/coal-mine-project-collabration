@@ -467,6 +467,7 @@ async function seedDatabaseIfEmpty() {
       rfidUid,
       designation,
       assignedZoneId,
+      currentZoneId: inside ? assignedZoneId : null,
       contactPhone,
       emergencyContact: '+91-1800-MINE-911',
       status: inside ? 'INSIDE_MINE' : 'OUTSIDE',
@@ -481,7 +482,7 @@ async function seedDatabaseIfEmpty() {
 
   // Sync zone worker counts
   for (const z of zones) {
-    const count = workerDocs.filter((w) => w.assignedZoneId === z.zoneId && w.isInsideMine).length;
+    const count = workerDocs.filter((w) => w.currentZoneId === z.zoneId && w.isInsideMine).length;
     await MineZone.updateOne({ zoneId: z.zoneId }, { activeWorkersCount: count });
   }
 
@@ -936,6 +937,26 @@ async function ensureDigitalTwinSync() {
         status: 'ACTIVE',
         isActive: true,
       });
+    }
+  }
+
+  // Idempotently backfill currentZoneId for legacy worker records and resync zone counts
+  const existingWorkers = await Worker.find();
+  for (const w of existingWorkers) {
+    if (w.isInsideMine && !w.currentZoneId) {
+      w.currentZoneId = w.assignedZoneId;
+      await w.save();
+    } else if (!w.isInsideMine && w.currentZoneId) {
+      w.currentZoneId = null;
+      await w.save();
+    }
+  }
+  const existingZones = await MineZone.find();
+  for (const z of existingZones) {
+    const count = await Worker.countDocuments({ currentZoneId: z.zoneId, isInsideMine: true });
+    if (z.activeWorkersCount !== count) {
+      z.activeWorkersCount = count;
+      await z.save();
     }
   }
 

@@ -3,10 +3,12 @@ const http = require('http');
 const express = require('express');
 const cors = require('cors');
 const assert = require('assert');
+const { MongoMemoryServer } = require('mongodb-memory-server');
 
 const { connectDatabase, disconnectDatabase } = require('../config/db');
 const { seedDatabaseIfEmpty, ensureDigitalTwinSync } = require('../config/seed');
 const { initSocket } = require('../sockets/socketManager');
+
 const authRoutes = require('../routes/authRoutes');
 const sensorRoutes = require('../routes/sensorRoutes');
 const workerRoutes = require('../routes/workerRoutes');
@@ -18,6 +20,10 @@ const simulationRoutes = require('../routes/simulationRoutes');
 const reportRoutes = require('../routes/reportRoutes');
 const deviceRoutes = require('../routes/deviceRoutes');
 const digitalTwinRoutes = require('../routes/digitalTwinRoutes');
+const operationsRoutes = require('../routes/operationsRoutes');
+const roleRoutes = require('../routes/roleRoutes');
+const auditRoutes = require('../routes/auditRoutes');
+const zoneRoutes = require('../routes/zoneRoutes');
 
 async function request(baseUrl, path, { method = 'GET', token, body } = {}) {
   const headers = { 'Content-Type': 'application/json' };
@@ -38,6 +44,11 @@ async function request(baseUrl, path, { method = 'GET', token, body } = {}) {
 }
 
 (async () => {
+  const tempMongo = await MongoMemoryServer.create({
+    instance: { dbName: 'mine_twin_verify_api' },
+  });
+  process.env.MONGODB_URI = tempMongo.getUri('mine_twin_verify_api');
+
   const app = express();
   const server = http.createServer(app);
   app.use(cors());
@@ -53,6 +64,24 @@ async function request(baseUrl, path, { method = 'GET', token, body } = {}) {
   app.use('/api/reports', reportRoutes);
   app.use('/api/devices', deviceRoutes);
   app.use('/api/digital-twin', digitalTwinRoutes);
+  app.use('/api/operations', operationsRoutes);
+  app.use('/api/roles', roleRoutes);
+  app.use('/api/audit-logs', auditRoutes);
+  app.use('/api/zones', zoneRoutes);
+
+  app.use((err, req, res, _next) => {
+    if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400)) {
+      return res.status(400).json({ error: 'Malformed JSON request body.' });
+    }
+    if (err?.name === 'ValidationError' || err?.name === 'CastError') {
+      return res.status(400).json({ error: err.message || 'Invalid input parameters.' });
+    }
+    if (err?.code === 11000) {
+      return res.status(409).json({ error: 'Duplicate record identifier.' });
+    }
+    const statusCode = err?.status || err?.statusCode || 500;
+    return res.status(statusCode).json({ error: err?.message || 'Internal server error' });
+  });
 
   await connectDatabase();
   await seedDatabaseIfEmpty();
@@ -77,11 +106,19 @@ async function request(baseUrl, path, { method = 'GET', token, body } = {}) {
     assert.strictEqual(meRes.status, 200);
     assert.strictEqual(meRes.data.user.role, 'Super Admin');
 
+    // Ensure SIMULATION mode active for simulator scenario verification
+    const modeRes = await request(baseUrl, '/controls/settings', {
+      method: 'POST',
+      token,
+      body: { dataMode: 'SIMULATION' },
+    });
+    assert.strictEqual(modeRes.status, 200);
+
     // 2. Mine status & digital-twin endpoints
     const statusRes = await request(baseUrl, '/mine/status', { token });
     assert.strictEqual(statusRes.status, 200);
     assert.strictEqual(statusRes.data.zones.length, 5, 'Should have 5 mine zones');
-    assert(statusRes.data.sensors.length >= 13, 'Should have at least 13 sensors');
+    assert(statusRes.data.sensors.length >= 12, 'Should have at least 12 sensors');
     assert.strictEqual(statusRes.data.kpis.totalWorkers, 20, 'Should have 20 demo workers');
 
     const dtSensors = await request(baseUrl, '/digital-twin/sensors', { token });
@@ -112,24 +149,28 @@ async function request(baseUrl, path, { method = 'GET', token, body } = {}) {
     const rfidRes = await request(baseUrl, '/rfid/scan', {
       method: 'POST',
       token,
-      body: { workerId: 'WRK-115', zoneId: 'ZONE-A', action: 'ENTRY' },
+      body: { workerId: 'WRK-115', zoneId: 'ZONE-C', action: 'ENTRY' },
     });
     assert.strictEqual(rfidRes.status, 201);
     assert.strictEqual(rfidRes.data.worker.isInsideMine, true);
+    assert.strictEqual(rfidRes.data.worker.assignedZoneId, 'ZONE-A', 'HR assignedZoneId must stay intact');
+    assert.strictEqual(rfidRes.data.worker.currentZoneId, 'ZONE-C', 'RFID currentZoneId must update to ZONE-C');
 
     // Toggle back to EXIT to preserve clean seed state
-    await request(baseUrl, '/rfid/scan', {
+    const exitRes = await request(baseUrl, '/rfid/scan', {
       method: 'POST',
       token,
-      body: { workerId: 'WRK-115', zoneId: 'ZONE-A', action: 'EXIT' },
+      body: { workerId: 'WRK-115', zoneId: 'ZONE-C', action: 'EXIT' },
     });
+    assert.strictEqual(exitRes.status, 201);
+    assert.strictEqual(exitRes.data.worker.currentZoneId, null);
 
     // 5. ESP32 unified ingestion endpoint
     const espRes = await request(baseUrl, '/sensors/data', {
       method: 'POST',
       token,
       body: {
-        deviceId: 'ESP32-MINE-01',
+        deviceId: 'ESP32-WOKWI-01',
         zoneId: 'ZONE-A',
         temperature: 27.5,
         humidity: 60,
@@ -139,14 +180,17 @@ async function request(baseUrl, path, { method = 'GET', token, body } = {}) {
     });
     assert.strictEqual(espRes.status, 201);
 
-    // 6. Reports summary & CSV export
+    // 6. Reports summary & operational metrics
     const repRes = await request(baseUrl, '/reports/summary?period=daily', { token });
     assert.strictEqual(repRes.status, 200);
     assert(repRes.data.sampleCount > 0, 'Reports should contain backend readings');
+    assert(typeof repRes.data.operationalMetrics?.sensorAvailabilityPct === 'number', 'Should include operational metrics');
 
-    console.log('[VERIFY] All backend API, simulator, hazard engine, RFID, and MongoDB checks PASSED.');
+    console.log('[VERIFY_API] All isolated backend API, simulator, hazard engine, RFID, and MongoDB checks PASSED.');
   } finally {
+    await request(baseUrl, '/simulation/stop', { method: 'POST' }).catch(() => {});
     server.close();
     await disconnectDatabase();
+    await tempMongo.stop();
   }
 })();

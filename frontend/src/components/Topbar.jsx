@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Bell, ChevronRight, ExternalLink, LogOut, MapPin, Menu, Search, Settings, ShieldCheck } from 'lucide-react';
+import { Bell, ChevronRight, ExternalLink, LogOut, MapPin, Menu, Moon, Search, Settings, ShieldCheck, Sun } from 'lucide-react';
 import NotificationPanel from './NotificationPanel';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
@@ -42,6 +42,24 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('minetwin_theme') || 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem('minetwin_theme', next);
+    } catch {
+      // ignore storage failure
+    }
+  };
 
   const searchRef = useRef(null);
   const searchInputRef = useRef(null);
@@ -101,7 +119,7 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
     if (hasPerm(user, 'workers', 'view')) {
       workers.forEach((w) => {
         if (w.workerId.toLowerCase().includes(q) || w.name.toLowerCase().includes(q)) {
-          results.push({ type: 'Worker', label: `${w.workerId} — ${w.name}`, sub: `${w.designation} • ${w.assignedZoneId}`, to: '/workers' });
+          results.push({ type: 'Worker', label: `${w.workerId} — ${w.name}`, sub: `${w.designation} • ${w.currentZoneId || w.assignedZoneId}`, to: '/workers' });
         }
       });
     }
@@ -284,6 +302,16 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
             />
           </div>
         )}
+
+        <button
+          type="button"
+          onClick={toggleTheme}
+          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Control-Room Mode'}
+          aria-label="Toggle color theme"
+          className="p-2 rounded-lg bg-[#FAFAFA] hover:bg-[#F4F4F5] border border-[#E4E4E7] text-[#09090B] transition-colors"
+        >
+          {theme === 'dark' ? <Sun className="h-4 w-4 text-[#D97706]" /> : <Moon className="h-4 w-4" />}
+        </button>
 
         <div ref={profileRef} className="relative">
           <button

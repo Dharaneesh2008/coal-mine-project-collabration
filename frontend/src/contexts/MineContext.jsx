@@ -96,7 +96,7 @@ export function MineProvider({ children }) {
     };
 
     const onWorkerUpdate = (worker) => {
-      if (!worker || !canSeeWorkers || !zoneAllowed(worker.assignedZoneId)) return;
+      if (!worker || !canSeeWorkers || (!zoneAllowed(worker.currentZoneId || worker.assignedZoneId) && !zoneAllowed(worker.assignedZoneId))) return;
       setWorkers((prev) => {
         const exists = prev.some((w) => w.workerId === worker.workerId);
         return exists ? prev.map((w) => (w.workerId === worker.workerId ? worker : w)) : [...prev, worker];

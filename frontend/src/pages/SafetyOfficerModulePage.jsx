@@ -9,6 +9,7 @@ import {
   Radio,
   ShieldAlert,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
@@ -36,7 +37,7 @@ export default function SafetyOfficerModulePage() {
   const canToggleAutoSafety = hasPerm(user, 'settings', 'manage');
   const canEmergencyDrill = hasAnyPerm(user, [['equipment', 'approve'], ['alerts', 'approve']]);
   const navigate = useNavigate();
-  const { sensors, zones, alerts, operations, mineStatus, refreshAll } = useMine();
+  const { sensors, zones, workers, alerts, operations, mineStatus, refreshAll } = useMine();
   const [settings, setSettings] = useState(null);
   const [feedback, setFeedback] = useState('');
 
@@ -134,7 +135,9 @@ export default function SafetyOfficerModulePage() {
       {feedback && (
         <div className="p-3.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="hover:text-[#09090B] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="hover:text-[#09090B] ml-4" aria-label="Dismiss">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -256,7 +259,11 @@ export default function SafetyOfficerModulePage() {
                 All atmospheric thresholds clear. Zero unresolved incidents.
               </div>
             ) : (
-              unresolvedAlerts.slice(0, 8).map((a) => (
+              unresolvedAlerts.slice(0, 8).map((a) => {
+                const exposedWorkers = workers.filter(
+                  (w) => w.isInsideMine && (w.currentZoneId || w.assignedZoneId) === a.zoneId
+                );
+                return (
                 <div
                   key={a.alertId}
                   className={`p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] border-l-4 space-y-2 ${
@@ -271,6 +278,14 @@ export default function SafetyOfficerModulePage() {
                     </div>
                   </div>
                   <p className="text-[11px] text-[#475569]">{a.message}</p>
+                  <div className="text-[11px] text-[#64748B] flex flex-wrap items-center gap-2">
+                    <span className="font-mono">
+                      Underground workers in {a.zoneId}: <strong className="text-[#0F172A]">{exposedWorkers.length}</strong>
+                    </span>
+                    {a.autoActionTaken && (
+                      <span>• Mitigation: {a.autoActionTaken}</span>
+                    )}
+                  </div>
                   <div className="flex items-center justify-between pt-1.5 border-t border-[#E2E8F0] text-[11px]">
                     <span className="font-mono text-[#64748B]">
                       {a.zoneId} • {new Date(a.createdAt).toLocaleTimeString()}
@@ -295,7 +310,8 @@ export default function SafetyOfficerModulePage() {
                     </div>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>

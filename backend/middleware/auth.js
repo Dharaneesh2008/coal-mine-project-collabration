@@ -6,8 +6,18 @@ const Device = require('../models/Device');
 const { mergePermissions, hasPermission, getDefaultRoleDefinition } = require('../utils/rbacConfig');
 const { logAudit } = require('../services/auditService');
 
+const DEV_JWT_FALLBACK = 'mine_twin_dev_jwt_secret_change_in_production_2026';
+const DEV_ESP32_FALLBACK = 'esp32-dev-ingest-key-2026';
+
 function getJwtSecret() {
-  return process.env.JWT_SECRET || 'mine_twin_dev_jwt_secret_change_in_production_2026';
+  const secret = process.env.JWT_SECRET;
+  if (
+    process.env.NODE_ENV === 'production' &&
+    (!secret || secret.length < 16 || secret.includes('replace_with') || secret === DEV_JWT_FALLBACK)
+  ) {
+    throw new Error('JWT_SECRET must be set to a strong production secret when NODE_ENV=production.');
+  }
+  return secret || DEV_JWT_FALLBACK;
 }
 
 async function resolveUserAuthContext(user) {
@@ -156,6 +166,43 @@ function applyZoneFilter(req, filter = {}, requestedZone = null, fieldName = 'zo
   return { allowed: true, filter };
 }
 
+function applyWorkerZoneFilter(req, filter = {}, requestedZone = null) {
+  const nextFilter = { ...filter };
+  const targetZone = requestedZone && requestedZone !== 'ALL' ? String(requestedZone).toUpperCase().trim() : null;
+
+  if (req.isSuperAdmin || !req.zoneScoped || req.allowedZones.includes('ALL')) {
+    if (targetZone) {
+      nextFilter.$and = [
+        ...(nextFilter.$and || []),
+        { $or: [{ currentZoneId: targetZone }, { currentZoneId: null, assignedZoneId: targetZone }] },
+      ];
+    }
+    return { allowed: true, filter: nextFilter };
+  }
+
+  if (targetZone) {
+    if (!req.allowedZones.includes(targetZone)) {
+      return { allowed: false, filter: nextFilter };
+    }
+    nextFilter.$and = [
+      ...(nextFilter.$and || []),
+      { $or: [{ currentZoneId: targetZone }, { currentZoneId: null, assignedZoneId: targetZone }] },
+    ];
+    return { allowed: true, filter: nextFilter };
+  }
+
+  nextFilter.$and = [
+    ...(nextFilter.$and || []),
+    {
+      $or: [
+        { currentZoneId: { $in: req.allowedZones } },
+        { currentZoneId: null, assignedZoneId: { $in: req.allowedZones } },
+      ],
+    },
+  ];
+  return { allowed: true, filter: nextFilter };
+}
+
 async function authenticateDeviceOrAdmin(req, res, next) {
   const deviceKey = req.headers['x-device-key'] || req.body?.apiKey || req.query?.apiKey;
   const deviceId = req.body?.deviceId || req.headers['x-device-id'] || req.query?.deviceId;
@@ -166,7 +213,10 @@ async function authenticateDeviceOrAdmin(req, res, next) {
       return res.status(401).json({ error: `Unknown ESP32 device: ${deviceId}` });
     }
     const valid = await bcrypt.compare(deviceKey, device.apiKeyHash);
-    if (!valid && deviceKey !== (process.env.ESP32_INGEST_KEY || 'esp32-dev-ingest-key-2026')) {
+    const envIngestKey = process.env.ESP32_INGEST_KEY;
+    const validProdKey = Boolean(envIngestKey && !envIngestKey.includes('replace_with') && deviceKey === envIngestKey);
+    const validDevFallback = process.env.NODE_ENV !== 'production' && deviceKey === (envIngestKey || DEV_ESP32_FALLBACK);
+    if (!valid && !validProdKey && !validDevFallback) {
       return res.status(401).json({ error: 'Invalid device API key.' });
     }
     req.device = device;
@@ -185,5 +235,6 @@ module.exports = {
   authorizeRoles,
   canAccessZone,
   applyZoneFilter,
+  applyWorkerZoneFilter,
   authenticateDeviceOrAdmin,
 };

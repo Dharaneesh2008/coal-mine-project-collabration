@@ -13,6 +13,7 @@ import {
   Send,
   Terminal,
   Trash2,
+  X,
 } from 'lucide-react';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
@@ -319,18 +320,20 @@ export default function HardwarePage() {
       />
 
       {feedback && (
-        <div className="p-3.5 rounded-lg bg-white border border-[#E2E8F0] text-xs text-[#0F172A] flex items-center justify-between">
+        <div className="p-3.5 rounded-lg bg-white border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0" />
             {feedback}
           </span>
-          <button onClick={() => setFeedback('')} className="text-[#64748B] hover:text-[#0F172A] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4" aria-label="Dismiss">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
       {/* Status & Connection Mode Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="mono-card p-4 border-t-2 border-t-[#2563EB]">
+        <div className="mono-card p-4">
           <div className="text-xs text-[#64748B]">Ingestion Mode</div>
           <div className="mt-1.5 flex items-center justify-between">
             <span className="text-lg font-mono font-semibold text-[#0F172A]">

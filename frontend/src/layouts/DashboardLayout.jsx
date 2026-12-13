@@ -29,7 +29,7 @@ export default function DashboardLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F4F5] text-[#09090B] flex">
+    <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)] flex">
       <Sidebar
         collapsed={collapsed}
         onToggleCollapse={() => setCollapsed((v) => !v)}

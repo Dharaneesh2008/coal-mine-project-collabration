@@ -13,6 +13,7 @@ import {
   RotateCcw,
   ShieldAlert,
   Users,
+  X,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -328,7 +329,9 @@ export default function DigitalTwinPage() {
       {feedback && (
         <div className="px-4 py-2.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4" aria-label="Dismiss">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -381,7 +384,10 @@ export default function DigitalTwinPage() {
                   <div className="text-xs font-mono font-semibold text-[#09090B]">{selectedSensor.sensorId}</div>
                   <h3 className="text-base font-semibold text-[#0F172A] truncate mt-0.5">{selectedSensor.name}</h3>
                   <div className="text-xs text-[#64748B]">
-                    {selectedSensor.hardwareModel} • {selectedSensor.zoneId}
+                    {selectedSensor.hardwareModel} • {selectedSensor.zoneId} •{' '}
+                    <span className="font-mono">
+                      {selectedSensor.lastUpdated ? new Date(selectedSensor.lastUpdated).toLocaleTimeString() : '—'}
+                    </span>
                   </div>
                 </div>
                 <StatusBadge status={selectedSensor.status} />
@@ -461,7 +467,15 @@ export default function DigitalTwinPage() {
                   </div>
                   <div className="p-4 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-2.5 text-[13px]">
                     <div className="flex justify-between">
-                      <span className="text-[#64748B]">Assigned Zone</span>
+                      <span className="text-[#64748B]">Current Zone</span>
+                      <span className="font-mono font-semibold text-[#0F172A]">
+                        {selectedWorker.isInsideMine
+                          ? selectedWorker.currentZoneId || selectedWorker.assignedZoneId
+                          : 'Surface / Outside'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#64748B]">Assigned Zone (HR)</span>
                       <span className="font-mono text-[#0F172A]">{selectedWorker.assignedZoneId}</span>
                     </div>
                     <div className="flex justify-between">
@@ -473,6 +487,12 @@ export default function DigitalTwinPage() {
                     <div className="flex justify-between">
                       <span className="text-[#64748B]">Last Checkpoint</span>
                       <span className="text-[#0F172A] text-right">{selectedWorker.lastCheckpoint}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#64748B]">Last RFID Scan</span>
+                      <span className="font-mono text-[#0F172A]">
+                        {selectedWorker.lastScanTime ? new Date(selectedWorker.lastScanTime).toLocaleTimeString() : '—'}
+                      </span>
                     </div>
                   </div>
                   <p className="text-xs text-[#64748B]">
@@ -518,10 +538,16 @@ export default function DigitalTwinPage() {
                       <span className="font-mono font-semibold text-[#0F172A]">{selectedFan.fanSpeedPercent}%</span>
                     </div>
                   </div>
+                  {mineStatus?.hardwareLocked && (
+                    <div className="p-2.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] text-[11px]">
+                      Hardware Command Lock engaged in HARDWARE mode: fan relays are protected until unlocked in System Settings.
+                    </div>
+                  )}
                   {selectedZone && canManageFans && (
                     <button
                       onClick={() => handleFanToggle(selectedZone)}
-                      className="mono-btn-primary w-full py-2.5 text-xs"
+                      disabled={mineStatus?.hardwareLocked}
+                      className={`mono-btn-primary w-full py-2.5 text-xs ${mineStatus?.hardwareLocked ? 'opacity-50 cursor-not-allowed' : ''}`}
                     >
                       {selectedZone.ventilationActive ? 'Return Fan to Baseline Idle (25%)' : 'Activate Fan Boost (100%)'}
                     </button>
@@ -544,10 +570,16 @@ export default function DigitalTwinPage() {
                 <StatusBadge status={selectedZone.status} />
               </div>
               <p className="text-[13px] text-[#64748B] leading-relaxed">{selectedZone.description}</p>
+              {mineStatus?.hardwareLocked && (
+                <div className="p-2.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] text-[11px]">
+                  Hardware Command Lock engaged: ventilation commands require SIMULATION mode or explicit unlock in Settings.
+                </div>
+              )}
               {canManageFans && (
                 <button
                   onClick={() => handleFanToggle(selectedZone)}
-                  className="mono-btn-primary w-full py-2.5 text-xs"
+                  disabled={mineStatus?.hardwareLocked}
+                  className={`mono-btn-primary w-full py-2.5 text-xs ${mineStatus?.hardwareLocked ? 'opacity-50 cursor-not-allowed' : ''}`}
                 >
                   {selectedZone.ventilationActive ? 'Return Fan to Baseline Idle' : 'Boost Zone Ventilation (100%)'}
                 </button>
@@ -606,9 +638,11 @@ export default function DigitalTwinPage() {
         </div>
       </div>
 
-      <div className="text-xs text-[#64748B] flex items-center gap-1.5">
-        <Info className="h-3.5 w-3.5 text-[#0F172A]" />
-        Academic prototype using simulated telemetry only. Not certified mine-safety equipment.
+      <div className="text-xs text-[#71717A] flex items-center justify-between gap-2 pt-1">
+        <span className="inline-flex items-center gap-1.5">
+          <Info className="h-3.5 w-3.5 text-[#52525B]" />
+          3D geometry synchronized with {mineStatus?.dataMode === 'HARDWARE' ? 'ESP32 hardware telemetry' : 'simulation pipeline'}.
+        </span>
       </div>
     </div>
   );

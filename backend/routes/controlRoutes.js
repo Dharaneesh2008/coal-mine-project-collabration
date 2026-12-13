@@ -62,8 +62,24 @@ router.post('/simulate', authenticateJWT, async (req, res, next) => {
   try {
     const { zoneId, targetType = 'VENTILATION_FAN', action = 'ACTIVATE', value, reason } = req.body || {};
     if (!zoneId) return res.status(400).json({ error: 'zoneId is required.' });
-    if (!canAccessZone(req, zoneId)) {
-      return res.status(403).json({ error: `Zone access denied for ${zoneId}.` });
+    const normalizedZoneId = String(zoneId).toUpperCase().trim();
+    if (!['VENTILATION_FAN', 'ALARM_BUZZER', 'EMERGENCY_RELAY'].includes(targetType)) {
+      return res.status(400).json({ error: `Invalid targetType "${targetType}". Expected VENTILATION_FAN, ALARM_BUZZER, or EMERGENCY_RELAY.` });
+    }
+    if (!['ACTIVATE', 'DEACTIVATE', 'SET_SPEED'].includes(action)) {
+      return res.status(400).json({ error: `Invalid action "${action}". Expected ACTIVATE, DEACTIVATE, or SET_SPEED.` });
+    }
+    if (value !== undefined) {
+      const numericVal = Number(value);
+      if (!Number.isFinite(numericVal)) {
+        return res.status(400).json({ error: 'Control value must be a finite number.' });
+      }
+      if (targetType === 'VENTILATION_FAN' && (numericVal < 0 || numericVal > 100)) {
+        return res.status(400).json({ error: 'Ventilation fan speed must be between 0 and 100.' });
+      }
+    }
+    if (!canAccessZone(req, normalizedZoneId)) {
+      return res.status(403).json({ error: `Zone access denied for ${normalizedZoneId}.` });
     }
 
     if (targetType === 'ALARM_BUZZER') {
@@ -99,11 +115,43 @@ router.post('/simulate', authenticateJWT, async (req, res, next) => {
       }
     }
 
-    const zone = await MineZone.findOne({ zoneId });
-    if (!zone) return res.status(404).json({ error: `Zone ${zoneId} not found.` });
+    const zone = await MineZone.findOne({ zoneId: normalizedZoneId });
+    if (!zone) return res.status(404).json({ error: `Zone ${normalizedZoneId} not found.` });
 
     const settings = await SystemSetting.findOne({ key: 'GLOBAL' });
     const dataMode = settings?.dataMode || 'SIMULATION';
+    const hardwareLocked = dataMode === 'HARDWARE' && settings?.hardwareCommandLock !== false;
+
+    if (hardwareLocked) {
+      const blockedEvent = await ControlEvent.create({
+        eventId: makeId('CTL'),
+        targetType,
+        targetId: `${targetType === 'VENTILATION_FAN' ? 'FAN' : 'BUZZER'}-${normalizedZoneId}`,
+        zoneId: normalizedZoneId,
+        action,
+        value: 0,
+        mode: dataMode,
+        triggeredBy: `${req.user.name} (${req.user.role})`,
+        reason: reason || `Blocked by hardwareCommandLock in HARDWARE mode`,
+        hardwareDispatched: false,
+      });
+
+      await logAudit(req, {
+        action: 'HARDWARE_COMMAND_BLOCKED',
+        module: 'equipment',
+        recordId: normalizedZoneId,
+        status: 'FAILURE',
+        details: `Blocked ${targetType} ${action} on ${normalizedZoneId} while hardwareCommandLock is enabled`,
+      });
+
+      emitEvent('control:update', { event: blockedEvent, zone });
+      return res.status(423).json({
+        error: 'Physical hardware command lock is engaged in HARDWARE mode. Disable hardwareCommandLock in System Settings or switch to SIMULATION mode to command actuators.',
+        hardwareLocked: true,
+        event: blockedEvent,
+        zone,
+      });
+    }
 
     if (targetType === 'VENTILATION_FAN') {
       if (action === 'DEACTIVATE') {
@@ -127,8 +175,8 @@ router.post('/simulate', authenticateJWT, async (req, res, next) => {
     const event = await ControlEvent.create({
       eventId: makeId('CTL'),
       targetType,
-      targetId: `${targetType === 'VENTILATION_FAN' ? 'FAN' : 'BUZZER'}-${zoneId}`,
-      zoneId,
+      targetId: `${targetType === 'VENTILATION_FAN' ? 'FAN' : 'BUZZER'}-${normalizedZoneId}`,
+      zoneId: normalizedZoneId,
       action,
       value: Number(value ?? (targetType === 'VENTILATION_FAN' ? zone.fanSpeedPercent : zone.buzzerActive ? 1 : 0)),
       mode: dataMode,
@@ -140,9 +188,9 @@ router.post('/simulate', authenticateJWT, async (req, res, next) => {
     await logAudit(req, {
       action: 'EQUIPMENT_CONTROL',
       module: 'equipment',
-      recordId: zoneId,
+      recordId: normalizedZoneId,
       status: 'SUCCESS',
-      details: `${targetType} ${action} (${value ?? ''}) on ${zoneId}`,
+      details: `${targetType} ${action} (${value ?? ''}) on ${normalizedZoneId}`,
     });
 
     emitEvent('zone:update', zone);
@@ -182,15 +230,31 @@ router.post('/settings', authenticateJWT, async (req, res, next) => {
     }
 
     const updates = {};
-    if (dataMode === 'SIMULATION' || dataMode === 'HARDWARE') {
+    if (dataMode !== undefined) {
+      if (dataMode !== 'SIMULATION' && dataMode !== 'HARDWARE') {
+        return res.status(400).json({ error: `Invalid dataMode "${dataMode}". Expected SIMULATION or HARDWARE.` });
+      }
       updates.dataMode = dataMode;
       updates.hardwareCommandLock = dataMode === 'HARDWARE' ? hardwareCommandLock ?? true : true;
     }
-    if (typeof hardwareCommandLock === 'boolean' && dataMode === undefined) {
+    if (hardwareCommandLock !== undefined && dataMode === undefined) {
+      if (typeof hardwareCommandLock !== 'boolean') {
+        return res.status(400).json({ error: 'hardwareCommandLock must be a boolean.' });
+      }
       updates.hardwareCommandLock = hardwareCommandLock;
     }
-    if (typeof autoSafetyEnabled === 'boolean') updates.autoSafetyEnabled = autoSafetyEnabled;
-    if (demoThresholds) updates.demoThresholds = demoThresholds;
+    if (autoSafetyEnabled !== undefined) {
+      if (typeof autoSafetyEnabled !== 'boolean') {
+        return res.status(400).json({ error: 'autoSafetyEnabled must be a boolean.' });
+      }
+      updates.autoSafetyEnabled = autoSafetyEnabled;
+    }
+    if (demoThresholds !== undefined) {
+      if (typeof demoThresholds !== 'object' || Array.isArray(demoThresholds) || !demoThresholds) {
+        return res.status(400).json({ error: 'demoThresholds must be a valid object.' });
+      }
+      updates.demoThresholds = demoThresholds;
+    }
 
     const settings = await SystemSetting.findOneAndUpdate({ key: 'GLOBAL' }, updates, { new: true });
     if (updates.dataMode) {

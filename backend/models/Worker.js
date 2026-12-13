@@ -7,6 +7,7 @@ const workerSchema = new mongoose.Schema(
     rfidUid: { type: String, required: true, unique: true, uppercase: true, trim: true },
     designation: { type: String, required: true, trim: true },
     assignedZoneId: { type: String, required: true },
+    currentZoneId: { type: String, default: null },
     contactPhone: { type: String, required: true, trim: true },
     emergencyContact: { type: String, default: '' },
     status: {
@@ -51,5 +52,6 @@ const workerSchema = new mongoose.Schema(
 );
 
 workerSchema.index({ assignedZoneId: 1, isInsideMine: 1 });
+workerSchema.index({ currentZoneId: 1, isInsideMine: 1 });
 
 module.exports = mongoose.model('Worker', workerSchema);

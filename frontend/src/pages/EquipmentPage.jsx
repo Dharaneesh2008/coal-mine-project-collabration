@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, BellRing, Cpu, Fan, Info, Plus, Trash2, Truck, Wrench } from 'lucide-react';
+import { Activity, BellRing, Cpu, Fan, Info, Plus, Trash2, Truck, Wrench, X } from 'lucide-react';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -210,7 +210,9 @@ export default function EquipmentPage() {
       {feedback && (
         <div className="p-3 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4" aria-label="Dismiss">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -323,9 +325,11 @@ export default function EquipmentPage() {
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45">
           <form onSubmit={handleAddEquipment} className="mono-card w-full max-w-lg p-6 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
-              <h3 className="text-base font-semibold text-[#0F172A]">Register New Mining Equipment</h3>
-              <button type="button" onClick={() => setShowAddModal(false)} className="text-[#64748B] hover:text-[#0F172A]">✕</button>
+            <div className="flex items-center justify-between border-b border-[#E4E4E7] pb-3">
+              <h3 className="text-base font-semibold text-[#09090B]">Register New Mining Equipment</h3>
+              <button type="button" onClick={() => setShowAddModal(false)} className="text-[#71717A] hover:text-[#09090B]" aria-label="Close">
+                <X className="h-4 w-4" />
+              </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>

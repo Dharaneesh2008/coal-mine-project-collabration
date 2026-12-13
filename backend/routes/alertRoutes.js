@@ -91,9 +91,23 @@ router.post('/report', authenticateJWT, authorizePermission('alerts', 'create'),
     if (!canAccessZone(req, targetZone)) {
       return res.status(403).json({ error: `Zone access denied: cannot report hazard for ${targetZone}.` });
     }
+    const CATEGORY_ALIASES = {
+      SAFETY: 'SENSOR_MALFUNCTION',
+      GAS: 'METHANE_WARNING',
+      GAS_LEAK: 'METHANE_WARNING',
+      VENTILATION: 'COMMUNICATION_FAILURE',
+      EQUIPMENT: 'SENSOR_MALFUNCTION',
+    };
+    const resolvedCategory = CATEGORY_ALIASES[category] || category;
+    if (!VALID_ALERT_CATEGORIES.includes(resolvedCategory)) {
+      return res.status(400).json({ error: `Invalid alert category: ${category}.` });
+    }
+    if (!['NORMAL', 'WARNING', 'CRITICAL'].includes(severity)) {
+      return res.status(400).json({ error: `Invalid alert severity: ${severity}. Expected NORMAL, WARNING, or CRITICAL.` });
+    }
 
-    const mappedCategory = VALID_ALERT_CATEGORIES.includes(category) ? category : 'SENSOR_MALFUNCTION';
-    const mappedSeverity = ['NORMAL', 'WARNING', 'CRITICAL'].includes(severity) ? severity : 'WARNING';
+    const mappedCategory = resolvedCategory;
+    const mappedSeverity = severity;
 
     const created = await Alert.create({
       alertId: makeId('ALT'),

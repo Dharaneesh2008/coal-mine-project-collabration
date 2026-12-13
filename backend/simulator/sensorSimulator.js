@@ -166,8 +166,14 @@ async function initSimulator() {
 }
 
 async function startSimulator(customIntervalMs) {
-  if (customIntervalMs) {
-    intervalMs = Math.max(1000, Math.min(60000, Number(customIntervalMs)));
+  if (customIntervalMs !== undefined) {
+    const parsedInterval = Number(customIntervalMs);
+    if (!Number.isFinite(parsedInterval) || parsedInterval < 500) {
+      const err = new Error('intervalMs must be a finite number >= 500.');
+      err.status = 400;
+      throw err;
+    }
+    intervalMs = Math.max(1000, Math.min(60000, parsedInterval));
   }
   if (timerHandle) {
     clearInterval(timerHandle);
@@ -209,7 +215,15 @@ async function setScenario(scenario, overrides = null) {
     'MULTI_HAZARD',
   ];
   if (!valid.includes(scenario)) {
-    throw new Error(`Invalid scenario: ${scenario}`);
+    const err = new Error(`Invalid scenario: ${scenario}`);
+    err.status = 400;
+    throw err;
+  }
+  const settings = await SystemSetting.findOne({ key: 'GLOBAL' });
+  if (settings?.dataMode === 'HARDWARE') {
+    const err = new Error('Cannot run synthetic scenario while system is in HARDWARE mode. Switch to SIMULATION first.');
+    err.status = 400;
+    throw err;
   }
   currentScenario = scenario;
   if (overrides && typeof overrides === 'object') {
@@ -268,13 +282,25 @@ async function setScenario(scenario, overrides = null) {
 }
 
 async function setManualSensorValue(sensorId, value) {
-  manualOverrides[sensorId] = Number(value);
+  const numericValue = Number(value);
+  if (!sensorId || !Number.isFinite(numericValue)) {
+    const err = new Error('sensorId and finite numeric value are required.');
+    err.status = 400;
+    throw err;
+  }
+  const settings = await SystemSetting.findOne({ key: 'GLOBAL' });
+  if (settings?.dataMode === 'HARDWARE') {
+    const err = new Error('Cannot inject manual simulation value while system is in HARDWARE mode.');
+    err.status = 400;
+    throw err;
+  }
+  manualOverrides[sensorId] = numericValue;
   currentScenario = 'MANUAL';
   await SystemSetting.findOneAndUpdate({ key: 'GLOBAL' }, { simulationScenario: 'MANUAL' });
 
   const result = await ingestSensorReading({
     sensorId,
-    value: Number(value),
+    value: numericValue,
     sourceType: 'SIMULATION',
     deviceId: 'SIM-MANUAL',
     timestamp: new Date(),
@@ -285,7 +311,13 @@ async function setManualSensorValue(sensorId, value) {
 }
 
 async function setSimulationSpeed(newIntervalMs) {
-  intervalMs = Math.max(1000, Math.min(60000, Number(newIntervalMs) || 3000));
+  const parsedInterval = Number(newIntervalMs);
+  if (!Number.isFinite(parsedInterval) || parsedInterval < 500) {
+    const err = new Error('intervalMs must be a finite number >= 500.');
+    err.status = 400;
+    throw err;
+  }
+  intervalMs = Math.max(1000, Math.min(60000, parsedInterval));
   if (isRunning) {
     await startSimulator(intervalMs);
   } else {

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { HardHat, Plus, QrCode, Trash2, Edit2, Info, Users, UserCheck, UserX, AlertTriangle } from 'lucide-react';
+import { HardHat, Plus, QrCode, Trash2, Edit2, Info, Users, UserCheck, UserX, AlertTriangle, X } from 'lucide-react';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -47,7 +47,7 @@ export default function WorkersPage() {
   }, [workers]);
 
   const filtered = workers.filter((w) => {
-    if (zoneFilter !== 'ALL' && w.assignedZoneId !== zoneFilter) return false;
+    if (zoneFilter !== 'ALL' && (w.currentZoneId || w.assignedZoneId) !== zoneFilter) return false;
     if (presenceFilter === 'INSIDE' && !w.isInsideMine) return false;
     if (presenceFilter === 'OUTSIDE' && w.isInsideMine) return false;
     if (search) {
@@ -97,9 +97,10 @@ export default function WorkersPage() {
   };
 
   const handleRfidScan = async (worker, action) => {
+    const targetZone = worker.currentZoneId || worker.assignedZoneId;
     try {
-      await api.post('/rfid/scan', { rfidUid: worker.rfidUid, zoneId: worker.assignedZoneId, action });
-      setFeedback(`RFID ${action} recorded for ${worker.name} at ${worker.assignedZoneId}.`);
+      await api.post('/rfid/scan', { rfidUid: worker.rfidUid, zoneId: targetZone, action });
+      setFeedback(`RFID ${action} recorded for ${worker.name} at ${targetZone}.`);
       loadRfidHistory();
       refreshAll();
     } catch (err) {
@@ -128,9 +129,18 @@ export default function WorkersPage() {
       ),
     },
     {
+      key: 'currentZoneId',
+      header: 'Current Zone',
+      render: (w) => (
+        <span className="font-mono font-semibold text-[#0F172A]">
+          {w.isInsideMine ? w.currentZoneId || w.assignedZoneId : 'OUTSIDE'}
+        </span>
+      ),
+    },
+    {
       key: 'assignedZoneId',
-      header: 'Zone',
-      render: (w) => <span className="font-mono text-[#0F172A]">{w.assignedZoneId}</span>,
+      header: 'Assigned (HR)',
+      render: (w) => <span className="font-mono text-[#64748B]">{w.assignedZoneId}</span>,
     },
     {
       key: 'lastCheckpoint',
@@ -143,13 +153,16 @@ export default function WorkersPage() {
       ),
     },
     {
-      key: 'lastCheckInTime',
+      key: 'lastScanTime',
       header: 'Last Seen',
-      render: (w) => (
-        <span className="font-mono text-xs text-[#64748B]">
-          {w.lastCheckInTime ? new Date(w.lastCheckInTime).toLocaleTimeString() : '—'}
-        </span>
-      ),
+      render: (w) => {
+        const ts = w.lastScanTime || w.lastCheckInTime;
+        return (
+          <span className="font-mono text-xs text-[#64748B]">
+            {ts ? new Date(ts).toLocaleTimeString() : '—'}
+          </span>
+        );
+      },
     },
     {
       key: 'status',
@@ -235,25 +248,29 @@ export default function WorkersPage() {
       <div className="px-4 py-2.5 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#27272A] flex items-center gap-2">
         <Info className="h-4 w-4 shrink-0 text-[#09090B]" />
         <span>
-          Pre-loaded personnel records are fictional demonstration entries. RFID checkpoints record discrete entry/exit portal scans — they do not provide continuous GPS tracking.
+          RFID checkpoints record discrete portal entry and exit scans per mine sector.
         </span>
       </div>
 
       {feedback && (
-        <div className="p-3 rounded-lg bg-white border border-[#E2E8F0] text-xs text-[#0F172A] flex items-center justify-between">
+        <div className="p-3 rounded-lg bg-white border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="text-[#64748B] hover:text-[#0F172A] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4" aria-label="Dismiss">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45">
           <form onSubmit={handleSaveWorker} className="mono-card w-full max-w-xl p-6 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
-              <h3 className="text-base font-semibold text-[#0F172A]">
+            <div className="flex items-center justify-between border-b border-[#E4E4E7] pb-3">
+              <h3 className="text-base font-semibold text-[#09090B]">
                 {editingId ? `Edit Worker (${editingId})` : 'Register New Worker'}
               </h3>
-              <button type="button" onClick={() => setShowForm(false)} className="text-[#64748B] hover:text-[#0F172A]">✕</button>
+              <button type="button" onClick={() => setShowForm(false)} className="text-[#71717A] hover:text-[#09090B]" aria-label="Close">
+                <X className="h-4 w-4" />
+              </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
@@ -365,7 +382,13 @@ export default function WorkersPage() {
                 <span className="font-mono text-[#0F172A]">{selectedWorker.rfidUid}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#64748B]">Assigned Zone</span>
+                <span className="text-[#64748B]">Current Zone</span>
+                <span className="font-mono font-semibold text-[#0F172A]">
+                  {selectedWorker.isInsideMine ? selectedWorker.currentZoneId || selectedWorker.assignedZoneId : 'Surface / Outside'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#64748B]">Assigned Zone (HR)</span>
                 <span className="font-mono text-[#0F172A]">{selectedWorker.assignedZoneId}</span>
               </div>
               <div className="flex justify-between">

@@ -45,6 +45,7 @@ namespace MineTwin.Runtime
         public string name;
         public string designation;
         public string assignedZoneId;
+        public string currentZoneId;
         public string status;
         public bool isInsideMine;
         public string lastCheckpoint;
@@ -250,7 +251,8 @@ namespace MineTwin.Runtime
 
             foreach (var w in _workers.Values)
             {
-                bool zoneMatch = !isolate || w.assignedZoneId == layers.isolateZoneId;
+                string activeZone = !string.IsNullOrEmpty(w.currentZoneId) ? w.currentZoneId : w.assignedZoneId;
+                bool zoneMatch = !isolate || activeZone == layers.isolateZoneId;
                 w.gameObject.SetActive(layers.showWorkers && w.isInsideMine && zoneMatch);
             }
 

@@ -61,38 +61,38 @@ export const MODULES = [
 export const ROLE_META = {
   [ROLES.SUPER_ADMIN]: {
     badge: 'Super Admin',
-    homeTitle: 'Super Admin Control Center',
-    subtitle: 'Unrestricted master control across users, roles, zones, telemetry, hardware, and audit logs',
+    homeTitle: 'Administration & Telemetry',
+    subtitle: 'System governance, access control, and telemetry',
   },
   [ROLES.MINE_MANAGER]: {
     badge: 'Mine Manager',
-    homeTitle: 'Operational Command',
-    subtitle: 'Full mine operations, zone assignments, workforce attendance, fleet & reports',
+    homeTitle: 'Operations Overview',
+    subtitle: 'Mine operations, sectors, crew attendance, and fleet status',
   },
   [ROLES.SAFETY_OFFICER]: {
     badge: 'Safety Officer',
-    homeTitle: 'Safety Command',
-    subtitle: 'Atmospheric safety monitoring, hazard mapping, inspections & compliance reports',
+    homeTitle: 'Safety & Compliance',
+    subtitle: 'Gas thresholds, incident triage, and inspection logs',
   },
   [ROLES.MINE_SUPERVISOR]: {
     badge: 'Mine Supervisor',
-    homeTitle: 'Assigned Zone Operations',
-    subtitle: 'Assigned mine sectors, crew RFID roll-call, zone ventilation & inspections',
+    homeTitle: 'Sector Shift Desk',
+    subtitle: 'Assigned zone monitoring, RFID logs, and ventilation',
   },
   [ROLES.IOT_ENGINEER]: {
     badge: 'IoT Engineer',
-    homeTitle: 'Sensor & IoT Telemetry',
-    subtitle: 'Sensor registration, calibration, ESP32 device connectivity & ingestion health',
+    homeTitle: 'Sensors & Telemetry',
+    subtitle: 'Device registration, calibration, and ESP32 diagnostics',
   },
   [ROLES.WORKER]: {
     badge: 'Worker Portal',
     homeTitle: 'Personal Safety Portal',
-    subtitle: 'Personal profile, assigned zone safety, RFID history, tasks & hazard reporting',
+    subtitle: 'Assigned zone status, RFID records, and hazard reporting',
   },
   [ROLES.AUDITOR]: {
     badge: 'Auditor (Read-Only)',
     homeTitle: 'Compliance Audit View',
-    subtitle: 'Read-only oversight of 3D Twin, historical telemetry, incidents & approved exports',
+    subtitle: 'Read-only telemetry oversight, incidents, and approved reports',
   },
 };
 

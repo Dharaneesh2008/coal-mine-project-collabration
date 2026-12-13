@@ -59,10 +59,10 @@ export default function ReportsPage() {
   };
 
   const handleWorkersExport = () => {
-    const rows = workers.filter((w) => zoneId === 'ALL' || w.assignedZoneId === zoneId);
-    const header = 'workerId,name,designation,assignedZoneId,rfidUid,isInsideMine,lastCheckpoint,status\n';
+    const rows = workers.filter((w) => zoneId === 'ALL' || (w.currentZoneId || w.assignedZoneId) === zoneId);
+    const header = 'workerId,name,designation,currentZoneId,assignedZoneId,rfidUid,isInsideMine,lastCheckpoint,status\n';
     const body = rows
-      .map((w) => `"${w.workerId}","${w.name}","${w.designation}","${w.assignedZoneId}","${w.rfidUid}",${w.isInsideMine},"${w.lastCheckpoint || ''}","${w.status}"`)
+      .map((w) => `"${w.workerId}","${w.name}","${w.designation}","${w.isInsideMine ? (w.currentZoneId || w.assignedZoneId) : 'OUTSIDE'}","${w.assignedZoneId}","${w.rfidUid}",${w.isInsideMine},"${w.lastCheckpoint || ''}","${w.status}"`)
       .join('\n');
     downloadCsvString('smartmine-workers-report.csv', header + body);
   };
@@ -78,7 +78,7 @@ export default function ReportsPage() {
 
   const filteredSensors = sensors.filter((s) => zoneId === 'ALL' || s.zoneId === zoneId);
   const filteredAlerts = alerts.filter((a) => zoneId === 'ALL' || a.zoneId === zoneId);
-  const filteredWorkers = workers.filter((w) => zoneId === 'ALL' || w.assignedZoneId === zoneId);
+  const filteredWorkers = workers.filter((w) => zoneId === 'ALL' || (w.currentZoneId || w.assignedZoneId) === zoneId);
   const filteredEquipment = equipment.filter((e) => zoneId === 'ALL' || e.zoneId === zoneId);
 
   const tabs = [
@@ -198,7 +198,12 @@ export default function ReportsPage() {
             { key: 'workerId', header: 'Worker ID', render: (w) => <span className="font-mono font-semibold text-[#0F172A]">{w.workerId}</span> },
             { key: 'name', header: 'Name' },
             { key: 'designation', header: 'Role' },
-            { key: 'assignedZoneId', header: 'Zone' },
+            {
+              key: 'currentZoneId',
+              header: 'Current Zone',
+              render: (w) => <span className="font-mono font-semibold text-[#0F172A]">{w.isInsideMine ? w.currentZoneId || w.assignedZoneId : 'OUTSIDE'}</span>,
+            },
+            { key: 'assignedZoneId', header: 'Assigned Zone (HR)' },
             { key: 'lastCheckpoint', header: 'RFID Checkpoint' },
             { key: 'status', header: 'Status', align: 'right', render: (w) => <StatusBadge status={w.status} size="xs" /> },
           ]}

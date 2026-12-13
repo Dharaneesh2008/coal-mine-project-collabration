@@ -4,10 +4,10 @@ namespace MineTwin.Runtime
 {
     public class MineCameraController : MonoBehaviour
     {
-        public Vector3 pivot = new Vector3(0f, 2.2f, 30f);
-        public float distance = 38f;
-        public float yaw = 30f;
-        public float pitch = 30f;
+        public Vector3 pivot = new Vector3(0f, 3.5f, 44f);
+        public float distance = 112f;
+        public float yaw = 32f;
+        public float pitch = 28f;
 
         private Vector3 _targetPivot;
         private float _targetDistance;
@@ -43,12 +43,15 @@ namespace MineTwin.Runtime
             {
                 _lastMousePos = Input.mousePosition;
             }
-            if (Input.GetMouseButton(1))
+            if (Input.GetMouseButton(1) || Input.GetMouseButton(0))
             {
-                _isAutoFocusing = false;
                 Vector3 delta = Input.mousePosition - _lastMousePos;
-                yaw += delta.x * 0.25f;
-                pitch = Mathf.Clamp(pitch - delta.y * 0.2f, 10f, 84f);
+                if (Input.GetMouseButton(1) || delta.sqrMagnitude > 1.5f)
+                {
+                    _isAutoFocusing = false;
+                    yaw += delta.x * 0.24f;
+                    pitch = Mathf.Clamp(pitch - delta.y * 0.2f, 8f, 84f);
+                }
                 _lastMousePos = Input.mousePosition;
             }
             else if (Input.GetMouseButton(2))
@@ -57,7 +60,7 @@ namespace MineTwin.Runtime
                 Vector3 delta = Input.mousePosition - _lastMousePos;
                 Vector3 right = transform.right;
                 Vector3 fwd = Vector3.Cross(right, Vector3.up).normalized;
-                pivot -= (right * delta.x + fwd * delta.y) * 0.04f;
+                pivot -= (right * delta.x + fwd * delta.y) * 0.08f;
                 _lastMousePos = Input.mousePosition;
             }
 
@@ -65,7 +68,7 @@ namespace MineTwin.Runtime
             if (Mathf.Abs(scroll) > 0.001f)
             {
                 _isAutoFocusing = false;
-                distance = Mathf.Clamp(distance - scroll * 12f, 4f, 75f);
+                distance = Mathf.Clamp(distance - scroll * 22f, 6f, 230f);
             }
 
             float h = Input.GetAxis("Horizontal");
@@ -75,7 +78,7 @@ namespace MineTwin.Runtime
                 _isAutoFocusing = false;
                 Vector3 fwd = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
                 Vector3 right = Vector3.ProjectOnPlane(transform.right, Vector3.up).normalized;
-                pivot += (fwd * v + right * h) * 14f * Time.deltaTime;
+                pivot += (fwd * v + right * h) * 24f * Time.deltaTime;
             }
 
             ApplyCameraTransform();
@@ -99,54 +102,54 @@ namespace MineTwin.Runtime
         {
             _isAutoFocusing = true;
             string m = (mode ?? "overview").ToLowerInvariant();
-            if (m == "entrance" || m == "zone-a")
+            if (m == "entrance" || m == "portal" || m == "zone-a")
             {
-                _targetPivot = new Vector3(0f, 2f, 8f);
-                _targetDistance = 16f;
-                _targetYaw = 15f;
+                _targetPivot = new Vector3(0f, 2.5f, 4f);
+                _targetDistance = 28f;
+                _targetYaw = 18f;
                 _targetPitch = 22f;
             }
             else if (m == "extraction" || m == "longwall" || m == "zone-b")
             {
-                _targetPivot = new Vector3(17f, 1.5f, 32f);
-                _targetDistance = 13f;
+                _targetPivot = new Vector3(32f, 2f, 56f);
+                _targetDistance = 30f;
                 _targetYaw = -42f;
-                _targetPitch = 24f;
+                _targetPitch = 25f;
             }
             else if (m == "conveyor" || m == "zone-c")
             {
-                _targetPivot = new Vector3(-12f, 1.8f, 29f);
-                _targetDistance = 18f;
+                _targetPivot = new Vector3(-34f, 4.5f, 64f);
+                _targetDistance = 42f;
                 _targetYaw = 45f;
                 _targetPitch = 26f;
             }
             else if (m == "deep" || m == "deepmine" || m == "zone-d")
             {
-                _targetPivot = new Vector3(0f, 1.8f, 46f);
-                _targetDistance = 15f;
-                _targetYaw = -20f;
-                _targetPitch = 24f;
+                _targetPivot = new Vector3(12f, 2f, 76f);
+                _targetDistance = 36f;
+                _targetYaw = -22f;
+                _targetPitch = 26f;
             }
             else if (m == "ventilation" || m == "zone-e")
             {
-                _targetPivot = new Vector3(0f, 2f, 62f);
-                _targetDistance = 16f;
-                _targetYaw = 28f;
-                _targetPitch = 26f;
+                _targetPivot = new Vector3(24f, 6f, 96f);
+                _targetDistance = 46f;
+                _targetYaw = 30f;
+                _targetPitch = 28f;
             }
             else if (m == "blueprint")
             {
-                _targetPivot = new Vector3(0f, 1f, 32f);
-                _targetDistance = 48f;
+                _targetPivot = new Vector3(0f, 2f, 50f);
+                _targetDistance = 138f;
                 _targetYaw = 0f;
                 _targetPitch = 82f;
             }
             else
             {
-                _targetPivot = new Vector3(0f, 2.2f, 30f);
-                _targetDistance = 38f;
-                _targetYaw = 30f;
-                _targetPitch = 30f;
+                _targetPivot = new Vector3(0f, 3.5f, 44f);
+                _targetDistance = 112f;
+                _targetYaw = 32f;
+                _targetPitch = 28f;
             }
         }
 

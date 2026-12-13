@@ -1,5 +1,9 @@
 const express = require('express');
+const Sensor = require('../models/Sensor');
 const SensorReading = require('../models/SensorReading');
+const MineZone = require('../models/MineZone');
+const Equipment = require('../models/Equipment');
+const Worker = require('../models/Worker');
 const Alert = require('../models/Alert');
 const ControlEvent = require('../models/ControlEvent');
 const RfidEvent = require('../models/RfidEvent');
@@ -9,15 +13,38 @@ const { logAudit } = require('../services/auditService');
 const router = express.Router();
 
 function buildDateFilter(from, to, period) {
+  if (period && !['daily', 'weekly', 'monthly'].includes(period)) {
+    const err = new Error(`Invalid period "${period}". Expected daily, weekly, or monthly.`);
+    err.status = 400;
+    throw err;
+  }
   const now = new Date();
-  let start = from ? new Date(from) : null;
+  let start = null;
+  if (from) {
+    start = new Date(from);
+    if (Number.isNaN(start.getTime())) {
+      const err = new Error('Invalid "from" date filter.');
+      err.status = 400;
+      throw err;
+    }
+  }
   const end = to ? new Date(to) : now;
+  if (Number.isNaN(end.getTime())) {
+    const err = new Error('Invalid "to" date filter.');
+    err.status = 400;
+    throw err;
+  }
 
   if (!start) {
     if (period === 'daily') start = new Date(now.getTime() - 24 * 3600 * 1000);
     else if (period === 'weekly') start = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
     else if (period === 'monthly') start = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
     else start = new Date(now.getTime() - 24 * 3600 * 1000);
+  }
+  if (start > end) {
+    const err = new Error('"from" date cannot be after "to" date.');
+    err.status = 400;
+    throw err;
   }
   return { $gte: start, $lte: end };
 }
@@ -50,6 +77,10 @@ router.get(
         ventilationHistory,
         workerActivity,
         recentReadings,
+        sensorsList,
+        zonesList,
+        machineryList,
+        workersList,
       ] = await Promise.all([
         SensorReading.aggregate([
           { $match: readingMatch },
@@ -83,7 +114,34 @@ router.get(
           { $group: { _id: { zoneId: '$zoneId', action: '$action' }, count: { $sum: 1 } } },
         ]),
         SensorReading.find(readingMatch).sort({ timestamp: -1 }).limit(120),
+        Sensor.find(zoneClause),
+        MineZone.find(zoneClause),
+        Equipment.find(zoneClause),
+        Worker.find(
+          scoped.filter.zoneId
+            ? { $or: [{ currentZoneId: scoped.filter.zoneId }, { assignedZoneId: scoped.filter.zoneId }] }
+            : {}
+        ),
       ]);
+
+      const onlineSensors = sensorsList.filter((s) => s.connectionStatus === 'ONLINE' && s.deviceId !== 'AWAITING-WOKWI').length;
+      const totalEquipment = machineryList.length + zonesList.length;
+      const activeEquipment =
+        machineryList.filter((m) => m.isOn && !m.fault).length +
+        zonesList.filter((z) => z.ventilationActive || z.fanSpeedPercent > 0).length;
+      const insideWorkers = workersList.filter((w) => w.isInsideMine).length;
+
+      const operationalMetrics = {
+        sensorAvailabilityPct: sensorsList.length ? Math.round((onlineSensors / sensorsList.length) * 100) : 100,
+        onlineSensors,
+        totalSensors: sensorsList.length,
+        equipmentUtilizationPct: totalEquipment ? Math.round((activeEquipment / totalEquipment) * 100) : 100,
+        activeEquipment,
+        totalEquipment,
+        workerAttendancePct: workersList.length ? Math.round((insideWorkers / workersList.length) * 100) : 0,
+        insideWorkers,
+        totalWorkers: workersList.length,
+      };
 
       res.json({
         period,
@@ -94,6 +152,7 @@ router.get(
         ventilationHistory,
         workerActivity,
         sampleCount: recentReadings.length,
+        operationalMetrics,
       });
     } catch (err) {
       next(err);
@@ -109,6 +168,9 @@ router.get(
   async (req, res, next) => {
     try {
       const { type = 'readings', from, to, zoneId } = req.query;
+      if (!['readings', 'alerts'].includes(type)) {
+        return res.status(400).json({ error: `Invalid export type "${type}". Expected readings or alerts.` });
+      }
       const scoped = applyZoneFilter(req, {}, zoneId, 'zoneId');
       if (!scoped.allowed) {
         return res.status(403).json({ error: `Zone access denied for ${zoneId}.` });

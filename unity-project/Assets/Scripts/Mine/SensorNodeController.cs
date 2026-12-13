@@ -35,9 +35,10 @@ namespace MineTwin.Runtime
 
         private void Update()
         {
+            if (_mainCam == null) _mainCam = Camera.main;
             if (status == "CRITICAL" && statusLight != null)
             {
-                statusLight.intensity = 2.0f + Mathf.PingPong(Time.time * 6f, 2.5f);
+                statusLight.intensity = 2.2f + Mathf.PingPong(Time.time * 6f, 2.8f);
             }
             if (floatingLabel != null && _mainCam != null)
             {
@@ -56,18 +57,19 @@ namespace MineTwin.Runtime
 
         public void ApplyVisualStatus(string state)
         {
-            Color target = new Color(0.06f, 0.72f, 0.51f); // Green Normal
-            if (state == "WARNING" || state == "MALFUNCTION")
+            string normalized = string.IsNullOrEmpty(state) ? "NORMAL" : state.ToUpperInvariant();
+            Color target = new Color(0.10f, 0.85f, 0.45f); // Green: Normal
+            if (normalized == "WARNING" || normalized == "MALFUNCTION")
             {
-                target = new Color(0.96f, 0.62f, 0.04f); // Amber
+                target = new Color(0.98f, 0.54f, 0.04f); // Orange: Warning
             }
-            else if (state == "CRITICAL")
+            else if (normalized == "CRITICAL" || normalized == "DANGER")
             {
-                target = new Color(0.94f, 0.27f, 0.27f); // Red
+                target = new Color(0.95f, 0.22f, 0.22f); // Red: Danger
             }
-            else if (state == "OFFLINE")
+            else if (normalized == "OFFLINE")
             {
-                target = Color.gray; // Grey
+                target = Color.gray; // Grey: Offline
             }
 
             if (_beaconMat != null)
@@ -76,21 +78,23 @@ namespace MineTwin.Runtime
                 if (_beaconMat.HasProperty("_EmissionColor"))
                 {
                     _beaconMat.EnableKeyword("_EMISSION");
-                    _beaconMat.SetColor("_EmissionColor", target * (state == "CRITICAL" ? 3.2f : 1.8f));
+                    _beaconMat.SetColor("_EmissionColor", target * (normalized == "CRITICAL" ? 3.2f : 1.8f));
                 }
             }
             if (statusLight != null)
             {
                 statusLight.color = target;
-                statusLight.intensity = state == "CRITICAL" ? 3.5f : 1.5f;
+                statusLight.intensity = normalized == "CRITICAL" ? 3.5f : 1.6f;
             }
             if (warningMarker != null)
             {
-                warningMarker.SetActive(state == "WARNING" || state == "CRITICAL");
+                warningMarker.SetActive(normalized == "WARNING" || normalized == "CRITICAL");
             }
             if (floatingLabel != null)
             {
-                floatingLabel.text = $"{sensorId}\n{latestValue:F1} {unit}";
+                string cat = string.IsNullOrEmpty(category) ? "SENSOR" : category;
+                string reading = normalized == "OFFLINE" ? "--" : $"{latestValue:F1} {unit}";
+                floatingLabel.text = $"{sensorId} [{cat}]\n{reading} ({normalized})";
                 floatingLabel.color = target;
             }
         }

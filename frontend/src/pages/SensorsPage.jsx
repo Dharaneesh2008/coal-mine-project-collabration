@@ -368,7 +368,9 @@ export default function SensorsPage() {
       {sensorFeedback && (
         <div className="p-3 rounded-lg bg-white border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{sensorFeedback}</span>
-          <button onClick={() => setSensorFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4">✕</button>
+          <button onClick={() => setSensorFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4" aria-label="Dismiss">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 

@@ -46,7 +46,7 @@ function SidebarContent({
   }, [navItems]);
 
   return (
-    <div className="h-full flex flex-col bg-[#09090B] text-[#FAFAFA] border-r border-[#27272A] select-none">
+    <div className="h-full flex flex-col bg-[#111111] text-[#FAFAFA] border-r border-[#27272A] select-none">
       {/* Brand Header */}
       <div className="h-16 px-4 flex items-center justify-between border-b border-[#27272A] shrink-0">
         <div className="flex items-center gap-3 min-w-0">

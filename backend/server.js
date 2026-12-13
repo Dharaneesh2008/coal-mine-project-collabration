@@ -77,11 +77,23 @@ app.use((req, res) => {
   res.status(404).json({ error: `Route not found: ${req.method} ${req.originalUrl}` });
 });
 
-// Error handler
+// Error handler (map validation, cast, and JSON parse errors cleanly to HTTP 400)
 app.use((err, req, res, _next) => {
-  console.error('[API Error]', err);
-  res.status(err.status || 500).json({
-    error: err.message || 'Internal server error',
+  if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400)) {
+    return res.status(400).json({ error: 'Malformed JSON request body.' });
+  }
+  if (err?.name === 'ValidationError' || err?.name === 'CastError') {
+    return res.status(400).json({ error: err.message || 'Invalid input parameters.' });
+  }
+  if (err?.code === 11000) {
+    return res.status(409).json({ error: 'Duplicate record identifier.' });
+  }
+  const statusCode = err?.status || err?.statusCode || 500;
+  if (statusCode >= 500) {
+    console.error('[API Error]', err);
+  }
+  res.status(statusCode).json({
+    error: err?.message || 'Internal server error',
   });
 });
 

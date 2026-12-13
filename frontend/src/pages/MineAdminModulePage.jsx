@@ -7,6 +7,7 @@ import {
   Trash2,
   Users,
   Wrench,
+  X,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
@@ -111,7 +112,9 @@ export default function MineAdminModulePage() {
       {feedback && (
         <div className="p-3.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="hover:text-[#09090B] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="hover:text-[#09090B] ml-4" aria-label="Dismiss">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -262,6 +265,7 @@ export default function MineAdminModulePage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {zones.map((z) => {
+            const insideCrew = workers.filter((w) => w.isInsideMine && (w.currentZoneId || w.assignedZoneId) === z.zoneId).length;
             const assignedCrew = workers.filter((w) => w.assignedZoneId === z.zoneId).length;
             return (
               <div key={z.zoneId} className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2.5">
@@ -271,7 +275,7 @@ export default function MineAdminModulePage() {
                 </div>
                 <div className="text-xs font-semibold text-[#0F172A] truncate">{z.name}</div>
                 <div className="flex justify-between text-[11px] text-[#64748B]">
-                  <span>Assigned: <strong className="text-[#0F172A] font-mono">{assignedCrew}</strong></span>
+                  <span>Inside/HR: <strong className="text-[#0F172A] font-mono">{insideCrew}/{assignedCrew}</strong></span>
                   <span>Fan: <strong className="text-[#0891B2] font-mono">{z.fanSpeedPercent ?? 0}%</strong></span>
                 </div>
                 {canManageFans && (

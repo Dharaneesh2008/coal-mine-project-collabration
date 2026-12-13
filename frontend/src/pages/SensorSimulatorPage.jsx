@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   Sliders,
   Volume2,
+  X,
   Zap,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -498,8 +499,8 @@ export default function SensorSimulatorPage() {
               <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0" />
               {bannerMsg}
             </span>
-            <button onClick={() => setBannerMsg('')} className="text-[#64748B] hover:text-[#0F172A]">
-              ✕
+            <button onClick={() => setBannerMsg('')} className="text-[#71717A] hover:text-[#09090B]" aria-label="Dismiss">
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         )}

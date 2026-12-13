@@ -26,5 +26,6 @@ const rfidEventSchema = new mongoose.Schema({
 
 rfidEventSchema.index({ timestamp: -1 });
 rfidEventSchema.index({ workerId: 1, timestamp: -1 });
+rfidEventSchema.index({ zoneId: 1, timestamp: -1 });
 
 module.exports = mongoose.model('RfidEvent', rfidEventSchema);

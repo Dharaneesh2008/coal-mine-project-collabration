@@ -8,6 +8,7 @@ namespace MineTwin.Runtime
         public string workerName;
         public string designation;
         public string assignedZoneId;
+        public string currentZoneId;
         public string status = "INSIDE_MINE";
         public bool isInsideMine = true;
         public string lastCheckpoint;
@@ -87,6 +88,9 @@ namespace MineTwin.Runtime
             workerName = data.name;
             designation = data.designation;
             assignedZoneId = data.assignedZoneId;
+            currentZoneId = string.IsNullOrEmpty(data.currentZoneId)
+                ? (data.isInsideMine ? data.assignedZoneId : "")
+                : data.currentZoneId;
             status = data.status;
             isInsideMine = data.isInsideMine;
             lastCheckpoint = data.lastCheckpoint;
@@ -108,7 +112,8 @@ namespace MineTwin.Runtime
 
         public void OnClicked()
         {
-            MineTwinBridge.Instance?.SendWorkerSelected(workerId, assignedZoneId);
+            string activeZone = !string.IsNullOrEmpty(currentZoneId) ? currentZoneId : assignedZoneId;
+            MineTwinBridge.Instance?.SendWorkerSelected(workerId, activeZone);
         }
     }
 }

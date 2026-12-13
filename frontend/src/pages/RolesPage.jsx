@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Plus, RotateCcw, Save, Search, Shield, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { Copy, Plus, RotateCcw, Save, Search, Shield, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { ACTIONS, ACTION_LABELS, MODULES } from '../utils/roleConfig';
@@ -160,9 +160,11 @@ export default function RolesPage() {
       />
 
       {feedback && (
-        <div className="p-3.5 rounded-lg bg-[#FAFAFA] border border-[#D4D4D8] text-xs text-[#09090B] flex items-center justify-between">
+        <div className="p-3 rounded-lg bg-[#FAFAFA] border border-[#D4D4D8] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4" aria-label="Dismiss">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -396,8 +398,10 @@ export default function RolesPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
           <form onSubmit={handleCreateCustomRole} className="mono-card max-w-md w-full p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between border-b border-[#E4E4E7] pb-3">
-              <h3 className="text-sm font-semibold text-[#09090B]">Create Custom RBAC Role</h3>
-              <button type="button" onClick={() => setShowCreate(false)} className="text-[#71717A] hover:text-[#09090B]">✕</button>
+              <h3 className="text-sm font-semibold text-[#09090B]">Create Custom Role</h3>
+              <button type="button" onClick={() => setShowCreate(false)} className="text-[#71717A] hover:text-[#09090B]" aria-label="Close">
+                <X className="h-4 w-4" />
+              </button>
             </div>
             <div>
               <label className="block text-xs text-[#52525B] mb-1">Role Name</label>

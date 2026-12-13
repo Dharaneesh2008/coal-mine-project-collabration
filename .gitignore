@@ -28,6 +28,7 @@ unity-project/*.csproj
 unity-project/*.slnx
 unity-project/*.sln
 
-# OS artifacts
+# OS & deliverable archives
 .DS_Store
 Thumbs.db
+smart-mine-digital-twin.zip

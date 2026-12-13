@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { QrCode, RefreshCw } from 'lucide-react';
+import { QrCode, RefreshCw, X } from 'lucide-react';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import PageHeader from '../components/PageHeader';
@@ -136,7 +136,9 @@ export default function ShiftRfidLogPage() {
       {feedback && (
         <div className="p-3.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
           <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="hover:text-[#09090B] ml-4">✕</button>
+          <button onClick={() => setFeedback('')} className="hover:text-[#09090B] ml-4" aria-label="Dismiss">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 

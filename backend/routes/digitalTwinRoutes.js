@@ -9,6 +9,7 @@ const {
   authorizeAnyPermission,
   authorizePermission,
   applyZoneFilter,
+  applyWorkerZoneFilter,
   canAccessZone,
 } = require('../middleware/auth');
 const { getSimulatorStatus } = require('../simulator/sensorSimulator');
@@ -72,7 +73,7 @@ router.get(
   authorizeAnyPermission([['digitalTwin', 'view'], ['workers', 'view']]),
   async (req, res, next) => {
     try {
-      const scoped = applyZoneFilter(req, {}, req.query.zoneId, 'assignedZoneId');
+      const scoped = applyWorkerZoneFilter(req, {}, req.query.zoneId);
       if (!scoped.allowed) {
         return res.status(403).json({ error: `Zone access denied for ${req.query.zoneId}.` });
       }
@@ -172,15 +173,25 @@ router.post('/equipment', authenticateJWT, authorizePermission('equipment', 'cre
     if (!equipmentId || !name || !zoneId) {
       return res.status(400).json({ error: 'equipmentId, name, and zoneId are required.' });
     }
-    if (!canAccessZone(req, zoneId)) {
-      return res.status(403).json({ error: `Zone access denied for ${zoneId}.` });
+    const normalizedZoneId = String(zoneId).toUpperCase().trim();
+    const zoneExists = await MineZone.exists({ zoneId: normalizedZoneId });
+    if (!zoneExists) {
+      return res.status(400).json({ error: `Invalid zoneId: ${normalizedZoneId}.` });
+    }
+    const validTypes = ['CONTINUOUS_MINER', 'MINING_VEHICLE', 'CONVEYOR_BELT', 'CONTROL_PANEL', 'PUMP_STATION', 'ROOF_BOLTER'];
+    const resolvedType = type || 'MINING_VEHICLE';
+    if (!validTypes.includes(resolvedType)) {
+      return res.status(400).json({ error: `Invalid equipment type: ${resolvedType}.` });
+    }
+    if (!canAccessZone(req, normalizedZoneId)) {
+      return res.status(403).json({ error: `Zone access denied for ${normalizedZoneId}.` });
     }
 
     const created = await Equipment.create({
       equipmentId: String(equipmentId).toUpperCase().trim(),
       name: String(name).trim(),
-      type: type || 'MINING_VEHICLE',
-      zoneId,
+      type: resolvedType,
+      zoneId: normalizedZoneId,
       operatingMode: operatingMode || 'OPERATIONAL',
       isOn: true,
       createdBy: req.user.name,

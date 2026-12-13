@@ -229,15 +229,15 @@ export default function OverviewPage() {
             <div>
               <h2 className="text-sm font-semibold text-[#09090B] flex items-center gap-2">
                 <MapPin className="h-4 w-4 text-[#09090B]" />
-                <span>Mine Sector &amp; Zone Health Summary</span>
+                <span>Sector Status</span>
               </h2>
               <p className="text-xs text-[#71717A] mt-0.5">
-                Live operational overview across all 5 monitored mining sectors
+                Active gas, crew &amp; fan state across monitored sectors
               </p>
             </div>
             <Link to="/digital-twin" className="mono-btn-primary px-3.5 py-1.5 text-xs flex items-center gap-1.5">
               <Box className="h-3.5 w-3.5" />
-              <span>Open 4K 3D Digital Twin</span>
+              <span>Open 3D Twin</span>
             </Link>
           </div>
 
@@ -245,7 +245,7 @@ export default function OverviewPage() {
             {zones.map((z) => {
               const zoneSensors = sensors.filter((s) => s.zoneId === z.zoneId);
               const onlineInZone = zoneSensors.filter((s) => s.connectionStatus === 'ONLINE' && s.deviceId !== 'AWAITING-WOKWI');
-              const zoneWorkers = workers.filter((w) => w.assignedZoneId === z.zoneId && w.isInsideMine).length;
+              const zoneWorkers = workers.filter((w) => w.isInsideMine && (w.currentZoneId || w.assignedZoneId) === z.zoneId).length;
               const borderAccent =
                 z.status === 'CRITICAL'
                   ? 'border-l-4 border-l-[#DC2626]'
@@ -381,10 +381,10 @@ export default function OverviewPage() {
               <ResponsiveContainer width="100%" height="100%">
                 {activeMetric === 'climate' ? (
                   <LineChart data={trendData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="time" stroke="#64748B" fontSize={11} />
-                    <YAxis stroke="#64748B" fontSize={11} />
-                    <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderColor: '#CBD5E1', borderRadius: '8px', fontSize: '12px', color: '#0F172A' }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E4E4E7" />
+                    <XAxis dataKey="time" stroke="#71717A" fontSize={11} />
+                    <YAxis stroke="#71717A" fontSize={11} />
+                    <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderColor: '#E4E4E7', borderRadius: '8px', fontSize: '12px', color: '#09090B' }} />
                     <Line type="monotone" dataKey="temp" name="Temperature (°C)" stroke="#EA580C" strokeWidth={2.2} dot={false} />
                     <Line type="monotone" dataKey="humidity" name="Humidity (%)" stroke="#0891B2" strokeWidth={2.2} dot={false} />
                   </LineChart>
@@ -392,14 +392,14 @@ export default function OverviewPage() {
                   <AreaChart data={trendData}>
                     <defs>
                       <linearGradient id="telemetryArea" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor={currentTabMeta.color} stopOpacity={0.22} />
+                        <stop offset="5%" stopColor={currentTabMeta.color} stopOpacity={0.2} />
                         <stop offset="95%" stopColor={currentTabMeta.color} stopOpacity={0.01} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="time" stroke="#64748B" fontSize={11} />
-                    <YAxis stroke="#64748B" fontSize={11} />
-                    <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderColor: '#CBD5E1', borderRadius: '8px', fontSize: '12px', color: '#0F172A' }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E4E4E7" />
+                    <XAxis dataKey="time" stroke="#71717A" fontSize={11} />
+                    <YAxis stroke="#71717A" fontSize={11} />
+                    <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderColor: '#E4E4E7', borderRadius: '8px', fontSize: '12px', color: '#09090B' }} />
                     {currentTabMeta.warn && (
                       <ReferenceLine
                         y={currentTabMeta.warn}

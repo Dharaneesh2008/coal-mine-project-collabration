@@ -1,36 +1,30 @@
-# SMART MINE — Digital Twin Based Smart Coal Mine Safety & Monitoring Platform
+# SMART MINE — Digital Twin Coal Mine Safety & Monitoring System
 
-**SMART MINE** is an enterprise-styled academic engineering platform for real-time underground coal mine safety monitoring, rule-based hazard detection, discrete RFID personnel tracking, simulated safety control automation, and interactive 3D Digital Twin visualization.
-
-> **Important Disclaimer:** All sensor readings, calibrated gas values, worker records (`[DEMO]`), and hazard thresholds included in this software are strictly for demonstration, simulation, and educational testing. Never treat simulated readings or sample thresholds as legally certified mine safety measurements or statutory limits.
+Full-stack operational safety monitoring, sensor telemetry, RFID personnel tracking, 3D Digital Twin visualization, and database-enforced Role-Based Access Control (RBAC) platform for underground coal mines.
 
 ---
 
-## Project Structure
+## Architecture
 
-```
+```text
 coal-mine-project/
-├── backend/            # Node.js + Express + MongoDB + Socket.IO + Sensor Simulator
-├── frontend/           # React + Vite + Tailwind CSS + Three.js + Recharts + Unity WebGL Host
-├── unity-project/      # Unity 6 (6000.6.3f1) URP 3D Coal Mine Digital Twin Scene
-└── docs/               # Installation, API, Unity Bridge, ESP32 Hardware & Testing Guides
+├── backend/            # Express API, Mongoose models, JWT + RBAC engine, Socket.IO, simulator
+├── frontend/           # React, Vite, Tailwind CSS, Three.js / WebGL Twin, Recharts
+├── wokwi/              # ESP32 hardware circuit diagram & sketch telemetry bridge
+├── unity-project/      # Unity URP 3D coal mine Digital Twin project
+└── docs/               # Setup, API specification, ESP32 hardware & Unity guides
 ```
 
 ---
 
-## Key Capabilities
+## Core Capabilities
 
-1. **Monochrome Enterprise Control UI (`frontend/src/theme/themeConfig.js`)**: Clean Black Sidebar (`#111111`), White Content Cards (`#FFFFFF`), and Light Grey Background (`#F5F5F5`) with restrained semantic safety indicators (Green Normal, Amber Warning, Red Critical, Grey Offline).
-2. **Full-Stack Control Platform**:
-   - **Overview (`/`)**: 6 KPI summary cards, live 3D Digital Twin preview, live alerts with quick Acknowledge, single-scale Recharts trends, worker RFID summary, and equipment status.
-   - **3D Digital Twin (`/digital-twin`)**: Terraced geological cutaway 3D model (Three.js + Unity WebGL bridge) with `#1A1A1A` black control toolbar, zone isolation, layer toggles, and live object inspection.
-   - **Live Sensors (`/sensors`)**: Card & table views for 13 sensors (`MQ-4`, `MQ-7`, `DHT22`, `PMS5003`, `MQ-135`), threshold bars, and slide-over calibration drawer.
-   - **Worker Monitoring (`/workers`)**: Worker CRUD, modal registration, discrete RC522 RFID portal entry/exit simulation, and checkpoint history.
-   - **Equipment Monitoring (`/equipment`)**: Ventilation fan boost/idle controls, alarm buzzer testing, mining vehicles, conveyors, and audit logs.
-   - **Alerts & Incidents (`/alerts`)**: Severity/status/zone filters, detail drawer, Acknowledge and Resolve workflows.
-   - **Analytics (`/analytics`) & Historical Data (`/history`)**: Date-filtered gas/dust/climate charts, zone hazard comparison, and paginated MongoDB logs.
-   - **Reports (`/reports`) & Settings (`/settings`)**: CSV export across sensors/alerts/workers/equipment, simulation scenario & interval controls, threshold overview, and ESP32 hardware mode testing.
-3. **Backend Sensor Simulator & Unified Ingestion**: Continuous configurable simulator (`NORMAL`, `METHANE_WARNING`, `CO_WARNING`, `HIGH_TEMP`, `HIGH_DUST`, `VENTILATION_FAILURE`, `MULTI_HAZARD`, `MANUAL`) feeding into the shared `ingestionService.js` and `hazardEngine.js` built for future ESP32 hardware.
+- **7-Role RBAC & Module Permission Matrix:** Server-side Express middleware (`backend/middleware/auth.js`) enforces live MongoDB role and per-user permission overrides across 14 modules × 7 actions (`view`, `create`, `edit`, `delete`, `export`, `approve`, `manage`), zone-level access scoping, and immutable security audit logging (`AuditLog`).
+- **3D Mine Digital Twin (`/digital-twin`):** Interactive multi-sector underground cutaway with real-time methane, CO, dust, temperature, and humidity status overlays, zone isolation, visibility layer controls, and ventilation fan telemetry.
+- **Sensor & Hardware Ingestion (`/sensors`, `/hardware`):** Live ingestion pipeline supporting continuous scenario simulation and real-time Wokwi / ESP32 serial hardware telemetry (`MQ-4`, `MQ-7`, `DHT22`, `PMS5003`, `MQ-135`), calibration curves (`slope`, `intercept`, `baselineAdc`), and bi-directional fan/alarm control state sync.
+- **Workforce & RFID Tracking (`/workers`, `/shift-log`):** Discrete RC522 RFID checkpoint check-in/check-out records separating live `currentZoneId` (or `null` when outside) from permanent HR `assignedZoneId`, personal worker dossier isolation (`/api/workers/me`), and real-time sector occupancy metrics.
+- **Hardware Safety & Theme Controls (`/settings`, `/hardware`):** Enforced ESP32 `hardwareCommandLock` (`HTTP 423 Locked` on blocked relay overrides in `HARDWARE` mode) and a persistent Enterprise Light (`#F4F5F6` / `#111111` sidebar) / Dark Control-Room theme switcher.
+- **Alerts, Analytics & Reporting (`/alerts`, `/analytics`, `/history`, `/reports`):** Hazard triage (`Acknowledge`, `Escalate`, `Resolve`), incident creation, time-series telemetry trends, and permission-gated CSV exports.
 
 ---
 
@@ -40,11 +34,11 @@ coal-mine-project/
 ```bash
 cd backend
 npm install
-npm run dev
+node server.js
 ```
 - Runs on `http://localhost:5000`.
-- Connects automatically to `MONGODB_URI` if running, or falls back to a persistent embedded MongoDB (`WiredTiger` at `backend/data/mongodb`).
-- Automatically seeds 4 admin roles, 5 mine zones, 13 sensors, 20 fictional `[DEMO]` workers, historical telemetry, alerts, control events, and 2 ESP32 hardware-ready device profiles.
+- Connects to `MONGODB_URI` if configured, or starts persistent embedded MongoDB (`WiredTiger` under `backend/data/mongodb`).
+- Automatically seeds built-in roles, mine zones, sensor channels, demo crew dossiers, historical records, and Wokwi ESP32 device bindings.
 
 ### 2. Frontend
 ```bash
@@ -52,13 +46,31 @@ cd frontend
 npm install
 npm run dev
 ```
-- Runs on `http://localhost:5173`.
+- Runs on `http://localhost:5173` (or `http://127.0.0.1:5173`).
 
-### 3. Default Demo Login Credentials
-All demo accounts share password: **`MineTwin@2026`**
-- **Super Admin:** `superadmin@minetwin.local`
-- **Mine Administrator:** `admin@minetwin.local`
-- **Safety Officer:** `safety@minetwin.local`
-- **Mine Supervisor:** `supervisor@minetwin.local`
+---
 
-See [docs/INSTALLATION.md](docs/INSTALLATION.md), [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md), [docs/UNITY_INTEGRATION.md](docs/UNITY_INTEGRATION.md), [docs/ESP32_INTEGRATION.md](docs/ESP32_INTEGRATION.md), and [docs/TESTING_AND_CREDENTIALS.md](docs/TESTING_AND_CREDENTIALS.md).
+## Seeded Test Accounts
+
+All seeded accounts share the default password **`MineTwin@2026`**:
+
+| Role | Email | Access Scope |
+| :--- | :--- | :--- |
+| **Super Admin** | `superadmin@minetwin.local` | Complete platform access, user/role governance & audit logs |
+| **Mine Manager** | `admin@minetwin.local` | Full mine operations, sectors, workforce, equipment & exports |
+| **Safety Officer** | `safety@minetwin.local` | Gas sensors, hazard triage, inspections & safety compliance |
+| **Mine Supervisor** | `supervisor@minetwin.local` | Assigned sector operations (`ZONE-A`, `ZONE-B`) & RFID logs |
+| **Sensor / IoT Engineer** | `iot@minetwin.local` | Sensor calibration, thresholds & ESP32 gateway monitoring |
+| **Worker** | `worker@minetwin.local` | Personal safety portal (`WRK-101`, `ZONE-B`) & hazard reporting |
+| **Auditor / Viewer** | `auditor@minetwin.local` | Read-only operational oversight & approved CSV exports |
+
+### 3. Verification Commands
+```bash
+# Backend RBAC, hardware lock, RFID zone separation & 400 validation suite
+cd backend && npm test && node tests/verifyApi.js
+
+# Frontend production bundle check
+cd frontend && npm run build
+```
+
+See [docs/MODULES.md](docs/MODULES.md), [docs/INSTALLATION.md](docs/INSTALLATION.md), [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md), [docs/UNITY_INTEGRATION.md](docs/UNITY_INTEGRATION.md), and [docs/ESP32_INTEGRATION.md](docs/ESP32_INTEGRATION.md) for detailed configuration guides.

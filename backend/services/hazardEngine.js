@@ -92,7 +92,10 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
 
       let autoActionTaken = 'Monitoring & Dashboard Alert';
       if (settings?.autoSafetyEnabled) {
-        if (triggeringSensor.status === 'CRITICAL') {
+        const lockedInHardware = (settings?.dataMode || 'SIMULATION') === 'HARDWARE' && settings?.hardwareCommandLock !== false;
+        if (lockedInHardware) {
+          autoActionTaken = `Rule alert generated (${zoneId}); physical hardware actuation blocked by command lock`;
+        } else if (triggeringSensor.status === 'CRITICAL') {
           autoActionTaken = `Auto-activated ${zoneId} ventilation fan (100%) & simulated alarm buzzer`;
         } else {
           autoActionTaken = `Boosted ${zoneId} ventilation fan (75%)`;
@@ -170,16 +173,19 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
     }
   }
 
-  // Automatic safety control simulation (never sends real hardware commands while in SIMULATION mode)
+  // Automatic safety control response (blocked on real actuator state when hardwareCommandLock engages in HARDWARE mode)
   const controlEvents = [];
   if (settings?.autoSafetyEnabled) {
     const controlMode = settings.dataMode || 'SIMULATION';
-    const hardwareDispatched = controlMode === 'HARDWARE' && !settings.hardwareCommandLock;
+    const hardwareLocked = controlMode === 'HARDWARE' && settings.hardwareCommandLock !== false;
+    const hardwareDispatched = controlMode === 'HARDWARE' && !hardwareLocked;
 
     if (worstStatus === 'CRITICAL' && (!zone.ventilationActive || zone.fanSpeedPercent < 100 || !zone.buzzerActive)) {
-      zone.ventilationActive = true;
-      zone.fanSpeedPercent = 100;
-      zone.buzzerActive = true;
+      if (!hardwareLocked) {
+        zone.ventilationActive = true;
+        zone.fanSpeedPercent = 100;
+        zone.buzzerActive = true;
+      }
 
       const fanEvt = await ControlEvent.create({
         eventId: makeId('CTL'),
@@ -187,10 +193,12 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
         targetId: `FAN-${zoneId}`,
         zoneId,
         action: 'ACTIVATE',
-        value: 100,
+        value: hardwareLocked ? 0 : 100,
         mode: controlMode,
         triggeredBy: 'AUTO_SAFETY_ENGINE',
-        reason: `Automatic critical hazard response in ${zoneId}`,
+        reason: hardwareLocked
+          ? `Critical threshold breach in ${zoneId} — physical fan command held by hardwareCommandLock`
+          : `Automatic critical hazard response in ${zoneId}`,
         alertId: createdAlert?.alertId || null,
         hardwareDispatched,
       });
@@ -200,18 +208,22 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
         targetId: `BUZZER-${zoneId}`,
         zoneId,
         action: 'ACTIVATE',
-        value: 1,
+        value: hardwareLocked ? 0 : 1,
         mode: controlMode,
         triggeredBy: 'AUTO_SAFETY_ENGINE',
-        reason: `Automatic critical evacuation warning buzzer in ${zoneId}`,
+        reason: hardwareLocked
+          ? `Critical threshold breach in ${zoneId} — physical buzzer alarm held by hardwareCommandLock`
+          : `Automatic critical evacuation warning buzzer in ${zoneId}`,
         alertId: createdAlert?.alertId || null,
         hardwareDispatched,
       });
       controlEvents.push(fanEvt, buzzerEvt);
     } else if (worstStatus === 'WARNING' && (!zone.ventilationActive || zone.fanSpeedPercent !== 75 || zone.buzzerActive)) {
-      zone.ventilationActive = true;
-      zone.fanSpeedPercent = 75;
-      zone.buzzerActive = false;
+      if (!hardwareLocked) {
+        zone.ventilationActive = true;
+        zone.fanSpeedPercent = 75;
+        zone.buzzerActive = false;
+      }
 
       const fanEvt = await ControlEvent.create({
         eventId: makeId('CTL'),
@@ -219,18 +231,22 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
         targetId: `FAN-${zoneId}`,
         zoneId,
         action: 'SET_SPEED',
-        value: 75,
+        value: hardwareLocked ? 0 : 75,
         mode: controlMode,
         triggeredBy: 'AUTO_SAFETY_ENGINE',
-        reason: `Automatic warning-level ventilation boost in ${zoneId}`,
+        reason: hardwareLocked
+          ? `Warning threshold breach in ${zoneId} — physical fan boost held by hardwareCommandLock`
+          : `Automatic warning-level ventilation boost in ${zoneId}`,
         alertId: createdAlert?.alertId || null,
         hardwareDispatched,
       });
       controlEvents.push(fanEvt);
     } else if (worstStatus === 'NORMAL' && prevZoneStatus !== 'NORMAL') {
-      zone.ventilationActive = false;
-      zone.fanSpeedPercent = 25;
-      zone.buzzerActive = false;
+      if (!hardwareLocked) {
+        zone.ventilationActive = false;
+        zone.fanSpeedPercent = 25;
+        zone.buzzerActive = false;
+      }
 
       const fanEvt = await ControlEvent.create({
         eventId: makeId('CTL'),
@@ -238,7 +254,7 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
         targetId: `FAN-${zoneId}`,
         zoneId,
         action: 'DEACTIVATE',
-        value: 25,
+        value: hardwareLocked ? 0 : 25,
         mode: controlMode,
         triggeredBy: 'AUTO_SAFETY_ENGINE',
         reason: `Atmosphere returned to NORMAL in ${zoneId}; returning fan to baseline idle`,

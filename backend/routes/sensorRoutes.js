@@ -77,6 +77,8 @@ router.get('/device-state', authenticateDeviceOrAdmin, async (req, res, next) =>
       zones,
       dataMode: settings?.dataMode || 'SIMULATION',
       simulationRunning: Boolean(settings?.simulationRunning),
+      hardwareCommandLock: settings?.hardwareCommandLock ?? true,
+      hardwareLocked: (settings?.dataMode || 'SIMULATION') === 'HARDWARE' && settings?.hardwareCommandLock !== false,
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
@@ -121,12 +123,29 @@ router.get(
 
       if (from || to) {
         filter.timestamp = {};
-        if (from) filter.timestamp.$gte = new Date(from);
-        if (to) filter.timestamp.$lte = new Date(to);
+        if (from) {
+          const fromDate = new Date(from);
+          if (Number.isNaN(fromDate.getTime())) {
+            return res.status(400).json({ error: 'Invalid "from" date filter.' });
+          }
+          filter.timestamp.$gte = fromDate;
+        }
+        if (to) {
+          const toDate = new Date(to);
+          if (Number.isNaN(toDate.getTime())) {
+            return res.status(400).json({ error: 'Invalid "to" date filter.' });
+          }
+          filter.timestamp.$lte = toDate;
+        }
       }
 
-      const pageNum = Math.max(1, Number(page));
-      const limitNum = Math.min(500, Math.max(1, Number(limit)));
+      const parsedPage = Number(page);
+      const parsedLimit = Number(limit);
+      if (!Number.isFinite(parsedPage) || parsedPage < 1 || !Number.isFinite(parsedLimit) || parsedLimit < 1) {
+        return res.status(400).json({ error: 'page and limit must be positive numbers.' });
+      }
+      const pageNum = Math.max(1, parsedPage);
+      const limitNum = Math.min(500, Math.max(1, parsedLimit));
       const skip = (pageNum - 1) * limitNum;
       const sortDir = sort === 'asc' ? 1 : -1;
 
@@ -157,8 +176,28 @@ router.post('/', authenticateJWT, authorizePermission('sensors', 'create'), asyn
     if (!sensorId || !name || !category || !hardwareModel || !zoneId) {
       return res.status(400).json({ error: 'sensorId, name, category, hardwareModel, and zoneId are required.' });
     }
-    if (!canAccessZone(req, zoneId)) {
-      return res.status(403).json({ error: `Not authorized for zone ${zoneId}.` });
+    const normalizedZone = String(zoneId).toUpperCase().trim();
+    if (!['METHANE', 'CO', 'TEMPERATURE', 'HUMIDITY', 'DUST', 'AIR_QUALITY'].includes(category)) {
+      return res.status(400).json({ error: `Invalid sensor category: ${category}.` });
+    }
+    const zoneExists = await MineZone.exists({ zoneId: normalizedZone });
+    if (!zoneExists) {
+      return res.status(400).json({ error: `Invalid zoneId: ${normalizedZone}.` });
+    }
+    if (!canAccessZone(req, normalizedZone)) {
+      return res.status(403).json({ error: `Not authorized for zone ${normalizedZone}.` });
+    }
+
+    const warnNum = Number(warningThreshold ?? 100);
+    const critNum = Number(criticalThreshold ?? 250);
+    const slopeNum = Number(calibration?.slope ?? 1);
+    const interceptNum = Number(calibration?.intercept ?? 0);
+    const baselineNum = Number(calibration?.baselineAdc ?? 400);
+    if (![warnNum, critNum, slopeNum, interceptNum, baselineNum].every(Number.isFinite)) {
+      return res.status(400).json({ error: 'Sensor thresholds and calibration values must be finite numbers.' });
+    }
+    if (warnNum >= critNum) {
+      return res.status(400).json({ error: 'warningThreshold must be strictly less than criticalThreshold.' });
     }
 
     const defaultUnits = {
@@ -184,14 +223,14 @@ router.post('/', authenticateJWT, authorizePermission('sensors', 'create'), asyn
       sourceMode: 'HARDWARE',
       deviceId: 'AWAITING-WOKWI',
       calibration: {
-        slope: Number(calibration?.slope ?? 1),
-        intercept: Number(calibration?.intercept ?? 0),
-        baselineAdc: Number(calibration?.baselineAdc ?? 400),
+        slope: slopeNum,
+        intercept: interceptNum,
+        baselineAdc: baselineNum,
         isCalibrated: calibration?.isCalibrated ?? true,
       },
       thresholds: {
-        warning: Number(warningThreshold ?? 100),
-        critical: Number(criticalThreshold ?? 250),
+        warning: warnNum,
+        critical: critNum,
       },
       location: { label: String(locationLabel || `${zoneId} Tunnel Node`).trim() },
       lastUpdated: new Date(),
@@ -226,27 +265,59 @@ router.put('/:id', authenticateJWT, authorizePermission('sensors', 'edit'), asyn
 
     const { name, zoneId, hardwareModel, locationLabel, warningThreshold, criticalThreshold, calibration, connectionStatus, deviceId, status } = req.body || {};
     if (name !== undefined) sensor.name = String(name).trim();
-    if (zoneId !== undefined) sensor.zoneId = String(zoneId).toUpperCase().trim();
+    if (zoneId !== undefined) {
+      const normalizedZone = String(zoneId).toUpperCase().trim();
+      const zoneExists = await MineZone.exists({ zoneId: normalizedZone });
+      if (!zoneExists) {
+        return res.status(400).json({ error: `Invalid zoneId: ${normalizedZone}.` });
+      }
+      if (!canAccessZone(req, normalizedZone)) {
+        return res.status(403).json({ error: `Zone access denied for ${normalizedZone}.` });
+      }
+      sensor.zoneId = normalizedZone;
+    }
     if (hardwareModel !== undefined) sensor.hardwareModel = hardwareModel;
     if (locationLabel !== undefined) sensor.location = { ...sensor.location, label: String(locationLabel).trim() };
     if (deviceId !== undefined) sensor.deviceId = String(deviceId).trim();
-    if (connectionStatus !== undefined) sensor.connectionStatus = connectionStatus;
-    if (status && ['NORMAL', 'WARNING', 'CRITICAL', 'OFFLINE', 'MALFUNCTION'].includes(status)) {
+    if (connectionStatus !== undefined) {
+      if (!['ONLINE', 'OFFLINE'].includes(connectionStatus)) {
+        return res.status(400).json({ error: `Invalid connectionStatus: ${connectionStatus}.` });
+      }
+      sensor.connectionStatus = connectionStatus;
+    }
+    if (status !== undefined) {
+      if (!['NORMAL', 'WARNING', 'CRITICAL', 'OFFLINE', 'MALFUNCTION'].includes(status)) {
+        return res.status(400).json({ error: `Invalid sensor status: ${status}.` });
+      }
       sensor.status = status;
     }
     if (warningThreshold !== undefined || criticalThreshold !== undefined) {
+      const nextWarn = warningThreshold !== undefined ? Number(warningThreshold) : sensor.thresholds.warning;
+      const nextCrit = criticalThreshold !== undefined ? Number(criticalThreshold) : sensor.thresholds.critical;
+      if (!Number.isFinite(nextWarn) || !Number.isFinite(nextCrit) || nextWarn >= nextCrit) {
+        return res.status(400).json({ error: 'Thresholds must be finite numbers with warning < critical.' });
+      }
       sensor.thresholds = {
         ...sensor.thresholds,
-        warning: warningThreshold !== undefined ? Number(warningThreshold) : sensor.thresholds.warning,
-        critical: criticalThreshold !== undefined ? Number(criticalThreshold) : sensor.thresholds.critical,
+        warning: nextWarn,
+        critical: nextCrit,
       };
     }
-    if (calibration && typeof calibration === 'object') {
+    if (calibration !== undefined) {
+      if (!calibration || typeof calibration !== 'object' || Array.isArray(calibration)) {
+        return res.status(400).json({ error: 'calibration must be an object.' });
+      }
+      const nextSlope = calibration.slope !== undefined ? Number(calibration.slope) : sensor.calibration.slope;
+      const nextIntercept = calibration.intercept !== undefined ? Number(calibration.intercept) : sensor.calibration.intercept;
+      const nextBaseline = calibration.baselineAdc !== undefined ? Number(calibration.baselineAdc) : sensor.calibration.baselineAdc;
+      if (![nextSlope, nextIntercept, nextBaseline].every(Number.isFinite)) {
+        return res.status(400).json({ error: 'Calibration slope, intercept, and baselineAdc must be finite numbers.' });
+      }
       sensor.calibration = {
         ...sensor.calibration,
-        slope: calibration.slope !== undefined ? Number(calibration.slope) : sensor.calibration.slope,
-        intercept: calibration.intercept !== undefined ? Number(calibration.intercept) : sensor.calibration.intercept,
-        baselineAdc: calibration.baselineAdc !== undefined ? Number(calibration.baselineAdc) : sensor.calibration.baselineAdc,
+        slope: nextSlope,
+        intercept: nextIntercept,
+        baselineAdc: nextBaseline,
         isCalibrated: calibration.isCalibrated !== undefined ? Boolean(calibration.isCalibrated) : sensor.calibration.isCalibrated,
       };
     }
@@ -335,10 +406,14 @@ router.post('/data', authenticateDeviceOrAdmin, async (req, res, next) => {
       return res.status(400).json({ error: 'No matching sensors or measurements found in payload.' });
     }
 
-    const zones = await MineZone.find().sort({ zoneId: 1 });
-    const fanActive = zones.some((z) => z.ventilationActive);
-    const buzzerActive = zones.some((z) => z.buzzerActive);
-    const fanSpeedPercent = zones.reduce((max, z) => Math.max(max, z.fanSpeedPercent || 0), 0);
+    const [zones, settings] = await Promise.all([
+      MineZone.find().sort({ zoneId: 1 }),
+      SystemSetting.findOne({ key: 'GLOBAL' }),
+    ]);
+    const hardwareLocked = (settings?.dataMode || 'SIMULATION') === 'HARDWARE' && settings?.hardwareCommandLock !== false;
+    const fanActive = hardwareLocked ? false : zones.some((z) => z.ventilationActive);
+    const buzzerActive = hardwareLocked ? false : zones.some((z) => z.buzzerActive);
+    const fanSpeedPercent = hardwareLocked ? 0 : zones.reduce((max, z) => Math.max(max, z.fanSpeedPercent || 0), 0);
     const hasCritical = zones.some((z) => z.status === 'CRITICAL');
     const hasWarning = zones.some((z) => z.status === 'WARNING');
 
@@ -350,6 +425,7 @@ router.post('/data', authenticateDeviceOrAdmin, async (req, res, next) => {
         fanActive,
         fanSpeedPercent,
         buzzerActive,
+        hardwareLocked,
         zoneStatus: hasCritical ? 'CRITICAL' : hasWarning ? 'WARNING' : 'NORMAL',
       },
     });

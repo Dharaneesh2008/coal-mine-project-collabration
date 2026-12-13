@@ -17,6 +17,7 @@ import PageHeader from '../components/PageHeader';
 import FilterBar from '../components/FilterBar';
 import ChartPanel from '../components/ChartPanel';
 import LoadingState from '../components/LoadingState';
+import MetricCard from '../components/MetricCard';
 
 export default function AnalyticsPage() {
   const [period, setPeriod] = useState('daily');
@@ -104,7 +105,40 @@ export default function AnalyticsPage() {
       {loading ? (
         <LoadingState rows={4} label="Aggregating analytics from MongoDB..." />
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        <div className="space-y-5">
+          {summary?.operationalMetrics && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <MetricCard
+                title="Sensor Availability"
+                value={`${summary.operationalMetrics.sensorAvailabilityPct}%`}
+                subtitle={`${summary.operationalMetrics.onlineSensors}/${summary.operationalMetrics.totalSensors} telemetry nodes online`}
+                icon={Flame}
+                tone="success"
+              />
+              <MetricCard
+                title="Equipment Utilization"
+                value={`${summary.operationalMetrics.equipmentUtilizationPct}%`}
+                subtitle={`${summary.operationalMetrics.activeEquipment}/${summary.operationalMetrics.totalEquipment} fans & assets active`}
+                icon={Fan}
+                tone="info"
+              />
+              <MetricCard
+                title="Underground Attendance"
+                value={`${summary.operationalMetrics.workerAttendancePct}%`}
+                subtitle={`${summary.operationalMetrics.insideWorkers}/${summary.operationalMetrics.totalWorkers} miners checked in`}
+                icon={HardHat}
+                tone="neutral"
+              />
+              <MetricCard
+                title="Total Zone Incidents"
+                value={zoneChartData.reduce((acc, z) => acc + (z.warning || 0) + (z.critical || 0), 0)}
+                subtitle={`${summary?.sampleCount ?? 0} sampled telemetry records`}
+                icon={BarChart3}
+                tone={zoneChartData.some((z) => z.critical > 0) ? 'critical' : 'neutral'}
+              />
+            </div>
+          )}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
           <ChartPanel title="Gas Level History (CH4 & CO)" subtitle={`Averaged over ${period} buckets`} icon={Flame} heightClass="h-72">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={trendSeries}>
@@ -198,6 +232,7 @@ export default function AnalyticsPage() {
                 </div>
               ))}
             </div>
+          </div>
           </div>
         </div>
       )}

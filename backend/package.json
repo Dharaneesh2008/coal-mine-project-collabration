@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "seed": "node config/seedRunner.js"
+    "seed": "node config/seedRunner.js",
+    "test": "node tests/verifyModules.js"
   },
   "config": {
     "mongodbMemoryServer": {

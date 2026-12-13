@@ -30,13 +30,20 @@ router.get(
       const [zones, sensors, workers, supervisors] = await Promise.all([
         MineZone.find(scoped.filter).sort({ zoneId: 1 }),
         Sensor.find(scoped.filter),
-        Worker.find({ assignedZoneId: scoped.filter.zoneId || { $exists: true } }),
+        Worker.find(
+          scoped.filter.zoneId
+            ? { $or: [{ currentZoneId: scoped.filter.zoneId }, { assignedZoneId: scoped.filter.zoneId }] }
+            : {}
+        ),
         User.find({ role: { $in: ['Mine Supervisor', 'Mine Manager', 'Safety Officer'] } }).select('name email role assignedZones badgeId'),
       ]);
 
       const enriched = zones.map((z) => {
         const zoneSensors = sensors.filter((s) => s.zoneId === z.zoneId);
-        const zoneWorkers = workers.filter((w) => w.assignedZoneId === z.zoneId);
+        const assignedWorkers = workers.filter((w) => w.assignedZoneId === z.zoneId);
+        const activeInsideWorkers = workers.filter(
+          (w) => w.isInsideMine && (w.currentZoneId || w.assignedZoneId) === z.zoneId
+        );
         const assignedSupervisors = supervisors.filter(
           (u) => u.assignedZones?.includes('ALL') || u.assignedZones?.includes(z.zoneId)
         );
@@ -44,8 +51,8 @@ router.get(
           ...z.toObject(),
           sensorCount: zoneSensors.length,
           onlineSensors: zoneSensors.filter((s) => s.connectionStatus === 'ONLINE' && s.deviceId !== 'AWAITING-WOKWI').length,
-          assignedWorkersTotal: zoneWorkers.length,
-          activeWorkersCount: zoneWorkers.filter((w) => w.isInsideMine).length,
+          assignedWorkersTotal: assignedWorkers.length,
+          activeWorkersCount: activeInsideWorkers.length,
           assignedSupervisors: assignedSupervisors.filter((u) => u.role === 'Mine Supervisor'),
         };
       });
@@ -64,14 +71,22 @@ router.post('/', authenticateJWT, authorizePermission('mineZones', 'create'), as
     if (!zoneId || !name || !sector || depthMeters === undefined) {
       return res.status(400).json({ error: 'zoneId, name, sector, and depthMeters are required.' });
     }
+    const parsedDepth = Number(depthMeters);
+    const parsedFan = Number(fanSpeedPercent ?? 30);
+    if (!Number.isFinite(parsedDepth) || parsedDepth < 0) {
+      return res.status(400).json({ error: 'depthMeters must be a non-negative finite number.' });
+    }
+    if (!Number.isFinite(parsedFan) || parsedFan < 0 || parsedFan > 100) {
+      return res.status(400).json({ error: 'fanSpeedPercent must be between 0 and 100.' });
+    }
 
     const zone = await MineZone.create({
       zoneId: String(zoneId).toUpperCase().trim(),
       name: String(name).trim(),
       sector: String(sector).trim(),
-      depthMeters: Number(depthMeters),
+      depthMeters: parsedDepth,
       description: String(description || '').trim(),
-      fanSpeedPercent: Number(fanSpeedPercent ?? 30),
+      fanSpeedPercent: parsedFan,
     });
 
     await logAudit(req, {
@@ -104,9 +119,24 @@ router.put('/:zoneId', authenticateJWT, authorizePermission('mineZones', 'edit')
     const updates = {};
     if (name !== undefined) updates.name = String(name).trim();
     if (sector !== undefined) updates.sector = String(sector).trim();
-    if (depthMeters !== undefined) updates.depthMeters = Number(depthMeters);
+    if (depthMeters !== undefined) {
+      const parsedDepth = Number(depthMeters);
+      if (!Number.isFinite(parsedDepth) || parsedDepth < 0) {
+        return res.status(400).json({ error: 'depthMeters must be a non-negative finite number.' });
+      }
+      updates.depthMeters = parsedDepth;
+    }
     if (description !== undefined) updates.description = String(description).trim();
-    if (fanSpeedPercent !== undefined) updates.fanSpeedPercent = Number(fanSpeedPercent);
+    if (fanSpeedPercent !== undefined) {
+      const parsedFan = Number(fanSpeedPercent);
+      if (!Number.isFinite(parsedFan) || parsedFan < 0 || parsedFan > 100) {
+        return res.status(400).json({ error: 'fanSpeedPercent must be between 0 and 100.' });
+      }
+      updates.fanSpeedPercent = parsedFan;
+    }
+    if (fanSpeedPercent !== undefined && typeof ventilationActive !== 'boolean') {
+      updates.ventilationActive = updates.fanSpeedPercent > 30;
+    }
     if (typeof ventilationActive === 'boolean') updates.ventilationActive = ventilationActive;
 
     const zone = await MineZone.findOneAndUpdate({ zoneId: targetZoneId }, updates, { new: true });

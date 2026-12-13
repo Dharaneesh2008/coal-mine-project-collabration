@@ -8,7 +8,7 @@ const {
   authenticateJWT,
   authorizePermission,
   authorizeAnyPermission,
-  applyZoneFilter,
+  applyWorkerZoneFilter,
   canAccessZone,
 } = require('../middleware/auth');
 const { emitEvent } = require('../sockets/socketManager');
@@ -27,7 +27,7 @@ const ZONE_DEFAULT_COORDS = {
 async function syncZoneWorkerCounts() {
   const zones = await MineZone.find();
   for (const z of zones) {
-    const count = await Worker.countDocuments({ assignedZoneId: z.zoneId, isInsideMine: true });
+    const count = await Worker.countDocuments({ currentZoneId: z.zoneId, isInsideMine: true });
     z.activeWorkersCount = count;
     await z.save();
   }
@@ -53,14 +53,15 @@ router.get('/me', authenticateJWT, async (req, res, next) => {
       return res.status(404).json({ error: 'No worker dossier linked to this account.' });
     }
 
+    const effectiveZoneId = worker.currentZoneId || worker.assignedZoneId;
     const [zone, rfidHistory, personalAlerts, assignedTasks] = await Promise.all([
-      MineZone.findOne({ zoneId: worker.assignedZoneId }),
+      MineZone.findOne({ zoneId: effectiveZoneId }),
       RfidEvent.find({ workerId: worker.workerId }).sort({ timestamp: -1 }).limit(25),
-      Alert.find({ zoneId: worker.assignedZoneId, status: { $in: ['ACTIVE', 'ACKNOWLEDGED'] } })
+      Alert.find({ zoneId: effectiveZoneId, status: { $in: ['ACTIVE', 'ACKNOWLEDGED'] } })
         .sort({ createdAt: -1 })
         .limit(10)
         .select('alertId severity title message zoneId status createdAt recommendedResponse'),
-      OperationalTask.find({ zoneId: worker.assignedZoneId }).sort({ createdAt: -1 }).limit(15),
+      OperationalTask.find({ zoneId: effectiveZoneId }).sort({ createdAt: -1 }).limit(15),
     ]);
 
     res.json({
@@ -111,7 +112,10 @@ router.get(
   async (req, res, next) => {
     try {
       const { zoneId, status, inside, search } = req.query;
-      const scoped = applyZoneFilter(req, {}, zoneId, 'assignedZoneId');
+      if (status && !['ALL', 'INSIDE_MINE', 'OUTSIDE', 'OFFLINE', 'EMERGENCY'].includes(status)) {
+        return res.status(400).json({ error: `Invalid worker status filter: ${status}` });
+      }
+      const scoped = applyWorkerZoneFilter(req, {}, zoneId);
       if (!scoped.allowed) {
         return res.status(403).json({ error: `Zone access denied for ${zoneId}.` });
       }
@@ -121,7 +125,10 @@ router.get(
       if (inside === 'false') filter.isInsideMine = false;
       if (search) {
         const regex = new RegExp(String(search).trim(), 'i');
-        filter.$or = [{ workerId: regex }, { name: regex }, { rfidUid: regex }, { designation: regex }];
+        filter.$and = [
+          ...(filter.$and || []),
+          { $or: [{ workerId: regex }, { name: regex }, { rfidUid: regex }, { designation: regex }] },
+        ];
       }
 
       const docs = await Worker.find(filter).sort({ workerId: 1 });
@@ -136,6 +143,7 @@ router.get(
             rfidUid: w.rfidUid,
             designation: w.designation,
             assignedZoneId: w.assignedZoneId,
+            currentZoneId: w.currentZoneId,
             isInsideMine: w.isInsideMine,
             status: w.status,
             lastCheckpoint: w.lastCheckpoint,
@@ -162,8 +170,8 @@ router.get(
         $or: [{ workerId: req.params.id }, ...(req.params.id.match(/^[0-9a-fA-F]{24}$/) ? [{ _id: req.params.id }] : [])],
       });
       if (!worker) return res.status(404).json({ error: 'Worker not found.' });
-      if (!canAccessZone(req, worker.assignedZoneId)) {
-        return res.status(403).json({ error: `Zone access denied for worker in ${worker.assignedZoneId}.` });
+      if (!canAccessZone(req, worker.currentZoneId || worker.assignedZoneId) && !canAccessZone(req, worker.assignedZoneId)) {
+        return res.status(403).json({ error: `Zone access denied for worker in ${worker.currentZoneId || worker.assignedZoneId}.` });
       }
 
       const rfidHistory = await RfidEvent.find({ workerId: worker.workerId }).sort({ timestamp: -1 }).limit(30);
@@ -181,17 +189,23 @@ router.post('/', authenticateJWT, authorizePermission('workers', 'create'), asyn
     if (!workerId || !name || !rfidUid || !designation || !assignedZoneId || !contactPhone) {
       return res.status(400).json({ error: 'All required worker fields must be provided.' });
     }
-    if (!canAccessZone(req, assignedZoneId)) {
-      return res.status(403).json({ error: `Zone access denied for ${assignedZoneId}.` });
+    const normalizedZoneId = String(assignedZoneId).toUpperCase().trim();
+    const zoneExists = await MineZone.exists({ zoneId: normalizedZoneId });
+    if (!zoneExists) {
+      return res.status(400).json({ error: `Invalid assignedZoneId: ${normalizedZoneId}.` });
+    }
+    if (!canAccessZone(req, normalizedZoneId)) {
+      return res.status(403).json({ error: `Zone access denied for ${normalizedZoneId}.` });
     }
 
-    const cp = ZONE_DEFAULT_COORDS[assignedZoneId] || ZONE_DEFAULT_COORDS['ZONE-A'];
+    const cp = ZONE_DEFAULT_COORDS[normalizedZoneId] || ZONE_DEFAULT_COORDS['ZONE-A'];
     const worker = await Worker.create({
       workerId: String(workerId).trim().toUpperCase(),
       name: String(name).trim(),
       rfidUid: String(rfidUid).trim().toUpperCase(),
       designation: String(designation).trim(),
-      assignedZoneId,
+      assignedZoneId: normalizedZoneId,
+      currentZoneId: null,
       contactPhone: String(contactPhone).trim(),
       emergencyContact: emergencyContact || '',
       status: 'OUTSIDE',
@@ -224,8 +238,8 @@ router.put('/:id', authenticateJWT, authorizePermission('workers', 'edit'), asyn
   try {
     const existing = await Worker.findOne({ workerId: req.params.id });
     if (!existing) return res.status(404).json({ error: 'Worker not found.' });
-    if (!canAccessZone(req, existing.assignedZoneId)) {
-      return res.status(403).json({ error: `Zone access denied for ${existing.assignedZoneId}.` });
+    if (!canAccessZone(req, existing.currentZoneId || existing.assignedZoneId) && !canAccessZone(req, existing.assignedZoneId)) {
+      return res.status(403).json({ error: `Zone access denied for ${existing.currentZoneId || existing.assignedZoneId}.` });
     }
 
     const allowed = ['name', 'rfidUid', 'designation', 'assignedZoneId', 'contactPhone', 'emergencyContact', 'status'];
@@ -233,11 +247,30 @@ router.put('/:id', authenticateJWT, authorizePermission('workers', 'edit'), asyn
     for (const k of allowed) {
       if (req.body[k] !== undefined) updates[k] = req.body[k];
     }
-    if (updates.status) {
+    if (updates.assignedZoneId !== undefined) {
+      const normalizedZoneId = String(updates.assignedZoneId).toUpperCase().trim();
+      const zoneExists = await MineZone.exists({ zoneId: normalizedZoneId });
+      if (!zoneExists) {
+        return res.status(400).json({ error: `Invalid assignedZoneId: ${normalizedZoneId}.` });
+      }
+      if (!canAccessZone(req, normalizedZoneId)) {
+        return res.status(403).json({ error: `Zone access denied for ${normalizedZoneId}.` });
+      }
+      updates.assignedZoneId = normalizedZoneId;
+    }
+    if (updates.status !== undefined) {
+      if (!['INSIDE_MINE', 'OUTSIDE', 'OFFLINE', 'EMERGENCY'].includes(updates.status)) {
+        return res.status(400).json({ error: `Invalid worker status: ${updates.status}.` });
+      }
       updates.isInsideMine = updates.status === 'INSIDE_MINE';
+      if (updates.status === 'OUTSIDE') {
+        updates.currentZoneId = null;
+      } else if (updates.status === 'INSIDE_MINE' && !existing.currentZoneId) {
+        updates.currentZoneId = updates.assignedZoneId || existing.assignedZoneId;
+      }
     }
 
-    const worker = await Worker.findOneAndUpdate({ workerId: req.params.id }, updates, { new: true });
+    const worker = await Worker.findOneAndUpdate({ workerId: req.params.id }, updates, { new: true, runValidators: true });
     await syncZoneWorkerCounts();
 
     await logAudit(req, {
@@ -260,8 +293,8 @@ router.delete('/:id', authenticateJWT, authorizePermission('workers', 'delete'),
   try {
     const existing = await Worker.findOne({ workerId: req.params.id });
     if (!existing) return res.status(404).json({ error: 'Worker not found.' });
-    if (!canAccessZone(req, existing.assignedZoneId)) {
-      return res.status(403).json({ error: `Zone access denied for ${existing.assignedZoneId}.` });
+    if (!canAccessZone(req, existing.currentZoneId || existing.assignedZoneId) && !canAccessZone(req, existing.assignedZoneId)) {
+      return res.status(403).json({ error: `Zone access denied for ${existing.currentZoneId || existing.assignedZoneId}.` });
     }
 
     await Worker.deleteOne({ _id: existing._id });

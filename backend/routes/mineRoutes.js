@@ -9,7 +9,7 @@ const SystemSetting = require('../models/SystemSetting');
 const User = require('../models/User');
 const Role = require('../models/Role');
 const AuditLog = require('../models/AuditLog');
-const { authenticateJWT, applyZoneFilter } = require('../middleware/auth');
+const { authenticateJWT, applyZoneFilter, applyWorkerZoneFilter } = require('../middleware/auth');
 const { getSimulatorStatus } = require('../simulator/sensorSimulator');
 const { getDatabaseMode } = require('../config/db');
 const { hasPermission } = require('../utils/rbacConfig');
@@ -34,7 +34,7 @@ router.get('/zones', authenticateJWT, async (req, res, next) => {
 router.get('/status', authenticateJWT, async (req, res, next) => {
   try {
     const zoneScoped = applyZoneFilter(req, {}, null, 'zoneId');
-    const workerZoneScoped = applyZoneFilter(req, {}, null, 'assignedZoneId');
+    const workerZoneScoped = applyWorkerZoneFilter(req, {}, null);
 
     const canSeeSensors = req.isSuperAdmin || hasPermission(req.effectivePermissions, 'sensors', 'view') || hasPermission(req.effectivePermissions, 'digitalTwin', 'view');
     const canSeeWorkers = req.isSuperAdmin || hasPermission(req.effectivePermissions, 'workers', 'view') || hasPermission(req.effectivePermissions, 'digitalTwin', 'view');
@@ -113,6 +113,8 @@ router.get('/status', authenticateJWT, async (req, res, next) => {
     const payload = {
       mineOperationalStatus,
       dataMode: settings?.dataMode || 'SIMULATION',
+      hardwareCommandLock: settings?.hardwareCommandLock ?? true,
+      hardwareLocked: (settings?.dataMode || 'SIMULATION') === 'HARDWARE' && settings?.hardwareCommandLock !== false,
       zones,
       kpis: {
         totalZones: zones.length,
