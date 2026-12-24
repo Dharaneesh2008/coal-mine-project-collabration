@@ -24,7 +24,17 @@ const operationalTaskSchema = new mongoose.Schema(
     },
     targetRole: {
       type: String,
-      enum: ['Super Admin', 'Mine Administrator', 'Safety Officer', 'Mine Supervisor', 'ALL'],
+      enum: [
+        'Super Admin',
+        'Mine Manager',
+        'Mine Administrator',
+        'Safety Officer',
+        'Mine Supervisor',
+        'Sensor / IoT Engineer',
+        'Worker',
+        'Auditor / Viewer',
+        'ALL',
+      ],
       default: 'ALL',
     },
     relatedSensorId: { type: String, default: null },

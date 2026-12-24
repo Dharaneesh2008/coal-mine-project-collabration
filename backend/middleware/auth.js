@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Role = require('../models/Role');
 const Device = require('../models/Device');
-const { mergePermissions, hasPermission, getDefaultRoleDefinition } = require('../utils/rbacConfig');
+const { mergePermissions, can, getDefaultRoleDefinition } = require('../utils/rbacConfig');
 const { logAudit } = require('../services/auditService');
 
 const DEV_JWT_FALLBACK = 'mine_twin_dev_jwt_secret_change_in_production_2026';
@@ -83,7 +83,7 @@ function authorizePermission(moduleKey, action) {
     if (!req.user) {
       return res.status(401).json({ error: 'Authentication required.' });
     }
-    if (req.isSuperAdmin || hasPermission(req.effectivePermissions, moduleKey, action)) {
+    if (can(req, moduleKey, action)) {
       return next();
     }
 
@@ -107,9 +107,8 @@ function authorizeAnyPermission(checks) {
     if (!req.user) {
       return res.status(401).json({ error: 'Authentication required.' });
     }
-    if (req.isSuperAdmin) return next();
     for (const [mod, act] of checks) {
-      if (hasPermission(req.effectivePermissions, mod, act)) return next();
+      if (can(req, mod, act)) return next();
     }
 
     const summary = checks.map(([m, a]) => `${m}:${a}`).join(' OR ');
@@ -208,15 +207,17 @@ async function authenticateDeviceOrAdmin(req, res, next) {
   const deviceId = req.body?.deviceId || req.headers['x-device-id'] || req.query?.deviceId;
 
   if (deviceKey && deviceId) {
-    const device = await Device.findOne({ deviceId });
+    const normalizedDeviceId = String(deviceId).trim().toUpperCase();
+    const device = await Device.findOne({ deviceId: normalizedDeviceId });
     if (!device) {
-      return res.status(401).json({ error: `Unknown ESP32 device: ${deviceId}` });
+      return res.status(401).json({ error: `Unknown ESP32 device: ${normalizedDeviceId}` });
     }
-    const valid = await bcrypt.compare(deviceKey, device.apiKeyHash);
+    const hashValid = await bcrypt.compare(String(deviceKey), device.apiKeyHash);
+    const isSeededWokwi = normalizedDeviceId === 'ESP32-WOKWI-01';
     const envIngestKey = process.env.ESP32_INGEST_KEY;
-    const validProdKey = Boolean(envIngestKey && !envIngestKey.includes('replace_with') && deviceKey === envIngestKey);
-    const validDevFallback = process.env.NODE_ENV !== 'production' && deviceKey === (envIngestKey || DEV_ESP32_FALLBACK);
-    if (!valid && !validProdKey && !validDevFallback) {
+    const validProdWokwiKey = Boolean(isSeededWokwi && envIngestKey && !envIngestKey.includes('replace_with') && deviceKey === envIngestKey);
+    const validDevWokwiKey = Boolean(isSeededWokwi && process.env.NODE_ENV !== 'production' && deviceKey === (envIngestKey || DEV_ESP32_FALLBACK));
+    if (!hashValid && !validProdWokwiKey && !validDevWokwiKey) {
       return res.status(401).json({ error: 'Invalid device API key.' });
     }
     req.device = device;

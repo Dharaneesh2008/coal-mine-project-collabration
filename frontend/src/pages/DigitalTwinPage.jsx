@@ -118,7 +118,7 @@ export default function DigitalTwinPage() {
       .get('/digital-twin/workers')
       .then(({ data }) => setWorkers(data.workers || []))
       .catch(() => {});
-  }, [zones, simStatus?.scenario, simStatus?.tickCount]);
+  }, [simStatus?.scenario, mineStatus?.dataMode]);
 
   useEffect(() => {
     if (!selectedSensorId) return;
@@ -133,7 +133,22 @@ export default function DigitalTwinPage() {
         );
       })
       .catch(() => {});
-  }, [selectedSensorId, selectedSensor?.latestValue]);
+  }, [selectedSensorId]);
+
+  useEffect(() => {
+    if (!selectedSensor || selectedSensor.sensorId !== selectedSensorId || selectedSensor.latestValue == null) return;
+    const timeLabel = new Date(selectedSensor.lastUpdated || Date.now()).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    setSensorHistory((prev) => {
+      if (prev.length > 0 && prev[prev.length - 1].time === timeLabel && prev[prev.length - 1].value === selectedSensor.latestValue) {
+        return prev;
+      }
+      return [...prev, { time: timeLabel, value: selectedSensor.latestValue }].slice(-20);
+    });
+  }, [selectedSensorId, selectedSensor?.latestValue, selectedSensor?.lastUpdated]);
 
   const handleSelectSensor = (id) => {
     setSelectedSensorId(id);

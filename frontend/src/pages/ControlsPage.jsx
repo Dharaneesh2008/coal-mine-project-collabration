@@ -27,7 +27,7 @@ export default function ControlsPage() {
 
   useEffect(() => {
     loadControls();
-  }, [zones, simStatus?.tickCount]);
+  }, [simStatus?.scenario]);
 
   const handleScenario = async (scenario) => {
     try {

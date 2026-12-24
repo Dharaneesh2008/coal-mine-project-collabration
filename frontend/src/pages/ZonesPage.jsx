@@ -53,10 +53,13 @@ export default function ZonesPage() {
   useEffect(() => {
     const socket = getSocket();
     if (!socket) return undefined;
-    const onZoneUpdate = () => loadZones();
+    const onZoneUpdate = (updatedZone) => {
+      if (!updatedZone?.zoneId) return;
+      setZones((prev) => prev.map((z) => (z.zoneId === updatedZone.zoneId ? updatedZone : z)));
+    };
     socket.on('zone:update', onZoneUpdate);
     return () => socket.off('zone:update', onZoneUpdate);
-  }, [loadZones]);
+  }, []);
 
   const openCreateModal = () => {
     setEditingZone(null);

@@ -46,8 +46,11 @@ export default function RolesPage() {
     setDraftRole(JSON.parse(JSON.stringify(r)));
   };
 
+  const IMMUTABLE_AUDIT_ACTIONS = new Set(['create', 'edit', 'delete']);
+
   const toggleMatrixCell = (moduleKey, action) => {
     if (!draftRole || draftRole.isSuperAdmin) return;
+    if (moduleKey === 'auditLogs' && IMMUTABLE_AUDIT_ACTIONS.has(action)) return;
     setDraftRole((prev) => ({
       ...prev,
       permissions: {
@@ -63,7 +66,9 @@ export default function RolesPage() {
   const toggleAllInModule = (moduleKey, enable) => {
     if (!draftRole || draftRole.isSuperAdmin) return;
     const row = {};
-    for (const act of ACTIONS) row[act] = enable;
+    for (const act of ACTIONS) {
+      row[act] = moduleKey === 'auditLogs' && IMMUTABLE_AUDIT_ACTIONS.has(act) ? false : enable;
+    }
     setDraftRole((prev) => ({
       ...prev,
       permissions: {

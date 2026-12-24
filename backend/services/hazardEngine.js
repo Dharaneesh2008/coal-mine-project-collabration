@@ -42,6 +42,10 @@ function makeId(prefix) {
   return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 }
 
+const HYSTERESIS_RATIO = Number(process.env.ALERT_HYSTERESIS_RATIO ?? 0.05);
+const STALE_TIMEOUT_MS = Number(process.env.SENSOR_STALE_TIMEOUT_MS ?? 45000);
+let watchdogHandle = null;
+
 function evaluateReadingSeverity(sensor, value, globalThresholds) {
   if (sensor.connectionStatus === 'OFFLINE') return 'OFFLINE';
   if (sensor.status === 'MALFUNCTION') return 'MALFUNCTION';
@@ -50,8 +54,14 @@ function evaluateReadingSeverity(sensor, value, globalThresholds) {
   const warning = sensor.thresholds?.warning ?? catThresh?.warning ?? 999999;
   const critical = sensor.thresholds?.critical ?? catThresh?.critical ?? 999999;
 
+  const prevStatus = sensor.status || 'NORMAL';
+  const critClear = critical * (1 - HYSTERESIS_RATIO);
+  const warnClear = warning * (1 - HYSTERESIS_RATIO);
+
   if (value >= critical) return 'CRITICAL';
+  if (prevStatus === 'CRITICAL' && value >= critClear) return 'CRITICAL';
   if (value >= warning) return 'WARNING';
+  if ((prevStatus === 'WARNING' || prevStatus === 'CRITICAL') && value >= warnClear) return 'WARNING';
   return 'NORMAL';
 }
 
@@ -94,7 +104,10 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
       if (settings?.autoSafetyEnabled) {
         const lockedInHardware = (settings?.dataMode || 'SIMULATION') === 'HARDWARE' && settings?.hardwareCommandLock !== false;
         if (lockedInHardware) {
-          autoActionTaken = `Rule alert generated (${zoneId}); physical hardware actuation blocked by command lock`;
+          autoActionTaken =
+            triggeringSensor.status === 'CRITICAL'
+              ? `Fail-safe active (${zoneId}): fan 100% & alarm held ON; manual shutdown locked`
+              : `Fail-safe active (${zoneId}): fan boost 75% held ON; manual shutdown locked`;
         } else if (triggeringSensor.status === 'CRITICAL') {
           autoActionTaken = `Auto-activated ${zoneId} ventilation fan (100%) & simulated alarm buzzer`;
         } else {
@@ -158,10 +171,11 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
         }
         createdAlert = primary;
       }
-    } else if (triggeringSensor.status === 'NORMAL' || triggeringSensor.status === 'OFFLINE') {
+    } else if (triggeringSensor.status === 'NORMAL') {
       const openAlerts = await Alert.find({
         sensorId: triggeringSensor.sensorId,
         status: { $in: ['ACTIVE', 'ACKNOWLEDGED'] },
+        category: { $ne: 'COMMUNICATION_FAILURE' },
       });
       for (const openAlert of openAlerts) {
         openAlert.status = 'RESOLVED';
@@ -170,10 +184,55 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
         await openAlert.save();
         emitEvent('alert:update', openAlert);
       }
+
+      // Also resolve any communication-loss alert now that healthy readings resumed
+      const commAlerts = await Alert.find({
+        sensorId: `${triggeringSensor.sensorId}-LINK`,
+        category: 'COMMUNICATION_FAILURE',
+        status: { $in: ['ACTIVE', 'ACKNOWLEDGED'] },
+      });
+      for (const commAlert of commAlerts) {
+        commAlert.status = 'RESOLVED';
+        commAlert.resolvedBy = 'AUTO_SYSTEM_RECOVERY';
+        commAlert.resolvedAt = new Date();
+        await commAlert.save();
+        emitEvent('alert:update', commAlert);
+      }
+    } else if (triggeringSensor.status === 'OFFLINE' || triggeringSensor.status === 'MALFUNCTION') {
+      // NEVER auto-resolve active gas/hazard alerts when a sensor goes OFFLINE or MALFUNCTION.
+      // Instead raise a separate sensor-lost/fault alarm so operators know telemetry is blind.
+      if (triggeringSensor.deviceId !== 'AWAITING-WOKWI') {
+        const linkKey = `${triggeringSensor.sensorId}-LINK`;
+        const existingLinkAlert = await Alert.findOne({
+          sensorId: linkKey,
+          category: 'COMMUNICATION_FAILURE',
+          status: { $in: ['ACTIVE', 'ACKNOWLEDGED'] },
+        });
+        if (!existingLinkAlert) {
+          const isFault = triggeringSensor.status === 'MALFUNCTION';
+          const lostAlert = await Alert.create({
+            alertId: makeId('ALT'),
+            category: 'COMMUNICATION_FAILURE',
+            severity: 'WARNING',
+            sensorId: linkKey,
+            zoneId,
+            title: isFault
+              ? `Sensor Malfunction Detected (${triggeringSensor.sensorId} · ${zoneId})`
+              : `Sensor Communication Lost (${triggeringSensor.sensorId} · ${zoneId})`,
+            message: `${triggeringSensor.name} [${triggeringSensor.sensorId}] reported ${triggeringSensor.status}. Any active hazard alert on this sensor remains OPEN until verified normal.`,
+            recommendedResponse: 'Inspect ESP32 power/wiring, check WiFi gateway heartbeat, and verify tunnel atmosphere manually with a handheld detector.',
+            status: 'ACTIVE',
+            autoActionTaken: 'Held existing gas alerts open & raised sensor-lost warning',
+            sourceType,
+          });
+          emitEvent('alert:new', lostAlert);
+        }
+      }
     }
   }
 
-  // Automatic safety control response (blocked on real actuator state when hardwareCommandLock engages in HARDWARE mode)
+  // Automatic fail-safe safety control response:
+  // Even when hardwareCommandLock is enabled in HARDWARE mode, emergency ventilation & alarms remain ON.
   const controlEvents = [];
   if (settings?.autoSafetyEnabled) {
     const controlMode = settings.dataMode || 'SIMULATION';
@@ -181,11 +240,9 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
     const hardwareDispatched = controlMode === 'HARDWARE' && !hardwareLocked;
 
     if (worstStatus === 'CRITICAL' && (!zone.ventilationActive || zone.fanSpeedPercent < 100 || !zone.buzzerActive)) {
-      if (!hardwareLocked) {
-        zone.ventilationActive = true;
-        zone.fanSpeedPercent = 100;
-        zone.buzzerActive = true;
-      }
+      zone.ventilationActive = true;
+      zone.fanSpeedPercent = 100;
+      zone.buzzerActive = true;
 
       const fanEvt = await ControlEvent.create({
         eventId: makeId('CTL'),
@@ -193,14 +250,14 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
         targetId: `FAN-${zoneId}`,
         zoneId,
         action: 'ACTIVATE',
-        value: hardwareLocked ? 0 : 100,
+        value: 100,
         mode: controlMode,
         triggeredBy: 'AUTO_SAFETY_ENGINE',
         reason: hardwareLocked
-          ? `Critical threshold breach in ${zoneId} — physical fan command held by hardwareCommandLock`
+          ? `Critical hazard fail-safe in ${zoneId} — ventilation held at 100% (manual override locked)`
           : `Automatic critical hazard response in ${zoneId}`,
         alertId: createdAlert?.alertId || null,
-        hardwareDispatched,
+        hardwareDispatched: controlMode === 'HARDWARE' ? true : hardwareDispatched,
       });
       const buzzerEvt = await ControlEvent.create({
         eventId: makeId('CTL'),
@@ -208,22 +265,19 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
         targetId: `BUZZER-${zoneId}`,
         zoneId,
         action: 'ACTIVATE',
-        value: hardwareLocked ? 0 : 1,
+        value: 1,
         mode: controlMode,
         triggeredBy: 'AUTO_SAFETY_ENGINE',
         reason: hardwareLocked
-          ? `Critical threshold breach in ${zoneId} — physical buzzer alarm held by hardwareCommandLock`
+          ? `Critical hazard fail-safe in ${zoneId} — alarm buzzer held ON (manual silence locked)`
           : `Automatic critical evacuation warning buzzer in ${zoneId}`,
         alertId: createdAlert?.alertId || null,
-        hardwareDispatched,
+        hardwareDispatched: controlMode === 'HARDWARE' ? true : hardwareDispatched,
       });
       controlEvents.push(fanEvt, buzzerEvt);
-    } else if (worstStatus === 'WARNING' && (!zone.ventilationActive || zone.fanSpeedPercent !== 75 || zone.buzzerActive)) {
-      if (!hardwareLocked) {
-        zone.ventilationActive = true;
-        zone.fanSpeedPercent = 75;
-        zone.buzzerActive = false;
-      }
+    } else if (worstStatus === 'WARNING' && (!zone.ventilationActive || zone.fanSpeedPercent < 75)) {
+      zone.ventilationActive = true;
+      zone.fanSpeedPercent = Math.max(zone.fanSpeedPercent || 0, 75);
 
       const fanEvt = await ControlEvent.create({
         eventId: makeId('CTL'),
@@ -231,22 +285,20 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
         targetId: `FAN-${zoneId}`,
         zoneId,
         action: 'SET_SPEED',
-        value: hardwareLocked ? 0 : 75,
+        value: zone.fanSpeedPercent,
         mode: controlMode,
         triggeredBy: 'AUTO_SAFETY_ENGINE',
         reason: hardwareLocked
-          ? `Warning threshold breach in ${zoneId} — physical fan boost held by hardwareCommandLock`
+          ? `Warning hazard fail-safe in ${zoneId} — ventilation boosted to ${zone.fanSpeedPercent}% (manual override locked)`
           : `Automatic warning-level ventilation boost in ${zoneId}`,
         alertId: createdAlert?.alertId || null,
-        hardwareDispatched,
+        hardwareDispatched: controlMode === 'HARDWARE' ? true : hardwareDispatched,
       });
       controlEvents.push(fanEvt);
-    } else if (worstStatus === 'NORMAL' && prevZoneStatus !== 'NORMAL') {
-      if (!hardwareLocked) {
-        zone.ventilationActive = false;
-        zone.fanSpeedPercent = 25;
-        zone.buzzerActive = false;
-      }
+    } else if (worstStatus === 'NORMAL' && prevZoneStatus !== 'NORMAL' && !hardwareLocked) {
+      zone.ventilationActive = false;
+      zone.fanSpeedPercent = 25;
+      zone.buzzerActive = false;
 
       const fanEvt = await ControlEvent.create({
         eventId: makeId('CTL'),
@@ -254,7 +306,7 @@ async function evaluateZoneAndSafety(zoneId, sourceType = 'SIMULATION', triggeri
         targetId: `FAN-${zoneId}`,
         zoneId,
         action: 'DEACTIVATE',
-        value: hardwareLocked ? 0 : 25,
+        value: 25,
         mode: controlMode,
         triggeredBy: 'AUTO_SAFETY_ENGINE',
         reason: `Atmosphere returned to NORMAL in ${zoneId}; returning fan to baseline idle`,
@@ -293,17 +345,21 @@ async function reconcileActiveAlertsWithSensors() {
 
   for (const alert of openAlerts) {
     const sensor = sensorMap[alert.sensorId];
+    // Preserve COMMUNICATION_FAILURE sensor-lost alerts and alerts for OFFLINE/MALFUNCTION sensors
+    if (alert.category === 'COMMUNICATION_FAILURE') continue;
+    if (sensor && (sensor.status === 'OFFLINE' || sensor.status === 'MALFUNCTION')) continue;
+
     const sensorInHazard = sensor && (sensor.status === 'WARNING' || sensor.status === 'CRITICAL');
     const modeMismatch = isHardwareMode && alert.sourceType === 'SIMULATION';
     const duplicateForSensor = keptBySensor.has(alert.sensorId);
 
-    if (!sensorInHazard || modeMismatch || duplicateForSensor) {
+    if ((sensor && sensor.status === 'NORMAL') || modeMismatch || duplicateForSensor) {
       alert.status = 'RESOLVED';
       alert.resolvedBy = 'AUTO_SYSTEM_RECOVERY';
       alert.resolvedAt = new Date();
       await alert.save();
       resolvedCount++;
-    } else {
+    } else if (sensorInHazard) {
       keptBySensor.add(alert.sensorId);
       if (alert.severity !== sensor.status) {
         alert.severity = sensor.status;
@@ -316,9 +372,48 @@ async function reconcileActiveAlertsWithSensors() {
   return resolvedCount;
 }
 
+async function checkStaleSensors(timeoutMs = STALE_TIMEOUT_MS) {
+  const cutoff = new Date(Date.now() - timeoutMs);
+  const staleSensors = await Sensor.find({
+    connectionStatus: 'ONLINE',
+    deviceId: { $ne: 'AWAITING-WOKWI' },
+    lastUpdated: { $lt: cutoff },
+  });
+
+  for (const sensor of staleSensors) {
+    sensor.connectionStatus = 'OFFLINE';
+    sensor.status = 'OFFLINE';
+    await sensor.save();
+    emitEvent('sensor:update', { sensor: sensor.toObject() });
+    await evaluateZoneAndSafety(sensor.zoneId, sensor.sourceMode || 'HARDWARE', sensor);
+  }
+  return staleSensors.length;
+}
+
+function startHeartbeatWatchdog(intervalMs = 15000) {
+  if (watchdogHandle) clearInterval(watchdogHandle);
+  watchdogHandle = setInterval(() => {
+    checkStaleSensors().catch((err) => {
+      console.error('[Watchdog] Stale sensor check error:', err.message);
+    });
+  }, intervalMs);
+  if (typeof watchdogHandle.unref === 'function') watchdogHandle.unref();
+  return watchdogHandle;
+}
+
+function stopHeartbeatWatchdog() {
+  if (watchdogHandle) {
+    clearInterval(watchdogHandle);
+    watchdogHandle = null;
+  }
+}
+
 module.exports = {
   evaluateReadingSeverity,
   evaluateZoneAndSafety,
   reconcileActiveAlertsWithSensors,
+  checkStaleSensors,
+  startHeartbeatWatchdog,
+  stopHeartbeatWatchdog,
   makeId,
 };

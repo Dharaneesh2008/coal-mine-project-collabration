@@ -54,7 +54,7 @@ async function loginAs(baseUrl, email, password = 'MineTwin@2026') {
 
 (async () => {
   const tempMongo = await MongoMemoryServer.create({
-    instance: { dbName: 'mine_twin_modules_test' },
+    instance: { dbName: 'mine_twin_modules_test', launchTimeout: 30000 },
   });
   process.env.MONGODB_URI = tempMongo.getUri('mine_twin_modules_test');
 
@@ -280,6 +280,9 @@ async function loginAs(baseUrl, email, password = 'MineTwin@2026') {
     const wrkMe = await request(baseUrl, '/workers/me', { token: workerUser.token });
     assert.strictEqual(wrkMe.status, 200);
     assert.strictEqual(wrkMe.data.profile.workerId, 'WRK-101');
+    assert(Array.isArray(wrkMe.data.zoneSensors), 'Personal portal should include sector-scoped sensors');
+    assert.strictEqual(typeof wrkMe.data.sectorHeadcount, 'number', 'Personal portal should include anonymized sectorHeadcount');
+    assert(wrkMe.data.evacuationRoute && wrkMe.data.evacuationRoute.primaryExit, 'Personal portal should include evacuationRoute');
     const wrkAllBlocked = await request(baseUrl, '/workers', { token: workerUser.token });
     assert.strictEqual(wrkAllBlocked.status, 403);
     const wrkCtrlBlocked = await request(baseUrl, '/controls/simulate', {
@@ -375,7 +378,7 @@ async function loginAs(baseUrl, email, password = 'MineTwin@2026') {
     assert.strictEqual(lockedCmdRes.data.hardwareLocked, true);
     assert.strictEqual(lockedCmdRes.data.zone.ventilationActive, false, 'Locked command must not activate fan');
 
-    // Critical ESP32 ingestion while locked must still raise CRITICAL alert & hold physical relays off
+    // Critical ESP32 ingestion while locked must raise CRITICAL alert & KEEP fail-safe fan/buzzer ON
     const hwCriticalIngest = await request(baseUrl, '/sensors/data', {
       method: 'POST',
       token: superAdmin.token,
@@ -383,17 +386,52 @@ async function loginAs(baseUrl, email, password = 'MineTwin@2026') {
     });
     assert.strictEqual(hwCriticalIngest.status, 201);
     assert.strictEqual(hwCriticalIngest.data.controls.hardwareLocked, true);
-    assert.strictEqual(hwCriticalIngest.data.controls.fanActive, false);
-    assert.strictEqual(hwCriticalIngest.data.controls.fanSpeedPercent, 0);
-    assert.strictEqual(hwCriticalIngest.data.controls.buzzerActive, false);
+    assert.strictEqual(hwCriticalIngest.data.controls.fanActive, true, 'Fail-safe must keep ventilation fan ON during CRITICAL hazard');
+    assert.strictEqual(hwCriticalIngest.data.controls.fanSpeedPercent, 100);
+    assert.strictEqual(hwCriticalIngest.data.controls.buzzerActive, true, 'Fail-safe must keep alarm buzzer ON during CRITICAL hazard');
 
     const activeAlertsRes = await request(baseUrl, '/alerts?zoneId=ZONE-A&severity=CRITICAL', { token: superAdmin.token });
     const critAlert = activeAlertsRes.data.alerts.find((a) => a.sensorId === 'SENSOR-001' && a.status !== 'RESOLVED');
     assert(critAlert, 'Critical alert should be generated even under hardware lock');
     assert(
-      critAlert.autoActionTaken.toLowerCase().includes('command lock'),
-      `autoActionTaken should explain hardware command lock, got: ${critAlert.autoActionTaken}`
+      critAlert.autoActionTaken.toLowerCase().includes('locked'),
+      `autoActionTaken should explain manual shutdown is locked, got: ${critAlert.autoActionTaken}`
     );
+
+    // Hysteresis: slight drop just below 1500 (e.g. 1470, inside 5% deadband) must stay CRITICAL
+    const hystRes = await request(baseUrl, '/sensors/data', {
+      method: 'POST',
+      token: superAdmin.token,
+      body: { sensorId: 'SENSOR-001', value: 1470, sourceType: 'HARDWARE' },
+    });
+    assert.strictEqual(hystRes.status, 201);
+    assert.strictEqual(hystRes.data.controls.zoneStatus, 'CRITICAL', 'Hysteresis must hold CRITICAL inside deadband');
+
+    // Sensor going OFFLINE must NEVER auto-resolve the active gas alert & must raise COMMUNICATION_FAILURE
+    const SensorModel = require('../models/Sensor');
+    const { evaluateZoneAndSafety } = require('../services/hazardEngine');
+    const s1 = await SensorModel.findOne({ sensorId: 'SENSOR-001' });
+    s1.connectionStatus = 'OFFLINE';
+    s1.status = 'OFFLINE';
+    await s1.save();
+    await evaluateZoneAndSafety('ZONE-A', 'HARDWARE', s1);
+
+    const afterOfflineAlerts = await request(baseUrl, '/alerts?zoneId=ZONE-A', { token: superAdmin.token });
+    const gasStillOpen = afterOfflineAlerts.data.alerts.find((a) => a.sensorId === 'SENSOR-001' && a.status !== 'RESOLVED');
+    const commLostOpen = afterOfflineAlerts.data.alerts.find((a) => a.sensorId === 'SENSOR-001-LINK' && a.category === 'COMMUNICATION_FAILURE' && a.status !== 'RESOLVED');
+    assert(gasStillOpen, 'OFFLINE sensor must NEVER auto-resolve an active gas alert');
+    assert(commLostOpen, 'OFFLINE sensor must raise a separate COMMUNICATION_FAILURE alert');
+
+    // Restore SENSOR-001 to normal before remaining checks
+    await request(baseUrl, '/sensors/data', {
+      method: 'POST',
+      token: superAdmin.token,
+      body: { sensorId: 'SENSOR-001', value: 250, sourceType: 'HARDWARE' },
+    });
+
+    // Verify immutable auditLogs permissions even for Super Admin
+    assert.strictEqual(superAdmin.user.effectivePermissions.auditLogs.edit, false, 'auditLogs:edit must be immutable');
+    assert.strictEqual(superAdmin.user.effectivePermissions.auditLogs.delete, false, 'auditLogs:delete must be immutable');
 
     // Simulation endpoints must reject with 400 during HARDWARE mode
     const simBlockedInHw = await request(baseUrl, '/simulation/scenario', {
@@ -506,6 +544,27 @@ async function loginAs(baseUrl, email, password = 'MineTwin@2026') {
       body: { title: 'Test', zoneId: 'ZONE-A', severity: 'EXTREME' },
     });
     assert.strictEqual(badAlertSeverity.status, 400);
+
+    const badWorkerStatus = await request(baseUrl, '/workers/WRK-115', {
+      method: 'PUT',
+      token: superAdmin.token,
+      body: { status: 'INVALID_STATUS' },
+    });
+    assert.strictEqual(badWorkerStatus.status, 400);
+
+    const onBreakRes = await request(baseUrl, '/workers/WRK-115', {
+      method: 'PUT',
+      token: superAdmin.token,
+      body: { status: 'ON_BREAK', emergencyContact: 'Emergency Helpline' },
+    });
+    assert.strictEqual(onBreakRes.status, 200);
+    assert.strictEqual(onBreakRes.data.worker.status, 'ON_BREAK');
+    assert.strictEqual(onBreakRes.data.worker.isInsideMine, false);
+    await request(baseUrl, '/workers/WRK-115', {
+      method: 'PUT',
+      token: superAdmin.token,
+      body: { status: 'OUTSIDE' },
+    });
 
     check('Strict 400 validation across all routes verified', true);
     console.log(`[VERIFY_MODULES] PASSED (${passedChecks} checks across 5 test suites verified cleanly with zero 500 errors).`);

@@ -1,16 +1,19 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, ArrowRight, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMine } from '../contexts/MineContext';
 import { hasPerm, isWorkerRole } from '../utils/roleConfig';
+import { alertSlideIn, pageVariants } from '../utils/motion';
 import Sidebar from '../components/Sidebar';
 import Topbar from '../components/Topbar';
+import { PageSkeleton } from '../components/LoadingScreen';
+import ErrorState from '../components/ErrorState';
 
 export default function DashboardLayout() {
   const { user, logout } = useAuth();
-  const { alerts, zones } = useMine();
+  const { alerts, zones, loadError, refreshAll } = useMine();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -48,57 +51,76 @@ export default function DashboardLayout() {
           onLogout={handleLogout}
         />
 
-        {canInspectAlerts && activeAlertsCount > 0 && location.pathname !== '/alerts' && (
-          <div className="no-print px-4 lg:px-6 pt-3">
-            <div
-              className={`max-w-[1640px] mx-auto px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
-                criticalAlerts.length > 0
-                  ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
-                  : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
-              }`}
+        <AnimatePresence initial={false}>
+          {canInspectAlerts && activeAlertsCount > 0 && location.pathname !== '/alerts' && (
+            <motion.div
+              key="hazard-banner"
+              variants={alertSlideIn}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="no-print px-4 lg:px-6 pt-3"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                {criticalAlerts.length > 0 ? (
-                  <ShieldAlert className="h-4 w-4 text-[#DC2626] shrink-0 animate-pulse" />
-                ) : (
-                  <AlertTriangle className="h-4 w-4 text-[#D97706] shrink-0" />
-                )}
-                <span className="font-semibold">
-                  {criticalAlerts.length > 0
-                    ? `${criticalAlerts.length} Critical Hazard${criticalAlerts.length > 1 ? 's' : ''} Active`
-                    : `${activeAlertsCount} Unresolved Safety Warning${activeAlertsCount > 1 ? 's' : ''}`}
-                </span>
-                {affectedZones.length > 0 && (
-                  <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white/80 border border-current/15">
-                    Sectors: {affectedZones.join(', ')}
-                  </span>
-                )}
-                <span className="hidden sm:inline opacity-85 truncate">
-                  {unresolvedAlerts[0]?.title}
-                </span>
-              </div>
-
-              <Link
-                to="/alerts"
-                className="inline-flex items-center gap-1 font-semibold px-2.5 py-1 rounded-md bg-white border border-current/20 hover:bg-[#FAFAFA] transition-colors shrink-0"
+              <div
+                className={`max-w-[1640px] mx-auto px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
+                  criticalAlerts.length > 0
+                    ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                    : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                }`}
               >
-                <span>Inspect Queue</span>
-                <ArrowRight className="h-3 w-3" />
-              </Link>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {criticalAlerts.length > 0 ? (
+                    <ShieldAlert className="h-4 w-4 text-[#DC2626] shrink-0 sm-pulse-safe" />
+                  ) : (
+                    <AlertTriangle className="h-4 w-4 text-[#D97706] shrink-0" />
+                  )}
+                  <span className="font-semibold">
+                    {criticalAlerts.length > 0
+                      ? `${criticalAlerts.length} Critical Hazard${criticalAlerts.length > 1 ? 's' : ''} Active`
+                      : `${activeAlertsCount} Unresolved Safety Warning${activeAlertsCount > 1 ? 's' : ''}`}
+                  </span>
+                  {affectedZones.length > 0 && (
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white/80 border border-current/15">
+                      Sectors: {affectedZones.join(', ')}
+                    </span>
+                  )}
+                  <span className="hidden sm:inline opacity-85 truncate">
+                    {unresolvedAlerts[0]?.title}
+                  </span>
+                </div>
+
+                <Link
+                  to="/alerts"
+                  className="inline-flex items-center gap-1 font-semibold px-2.5 py-1 rounded-md bg-white border border-current/20 hover:bg-[#FAFAFA] sm-press shrink-0"
+                >
+                  <span>Inspect Queue</span>
+                  <ArrowRight className="h-3 w-3" />
+                </Link>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {loadError && (
+          <div className="no-print px-4 lg:px-6 pt-3">
+            <div className="max-w-[1640px] mx-auto">
+              <ErrorState title="Live Data Unavailable" message={loadError} onRetry={refreshAll} />
             </div>
           </div>
         )}
 
         <main className="flex-1 p-4 lg:p-6 overflow-x-hidden">
-          <motion.div
-            key={location.pathname}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.14 }}
-            className="max-w-[1640px] mx-auto"
-          >
-            <Outlet />
-          </motion.div>
+          <Suspense fallback={<PageSkeleton />}>
+            <motion.div
+              key={location.pathname}
+              variants={pageVariants}
+              initial="initial"
+              animate="animate"
+              className="max-w-[1640px] mx-auto"
+            >
+              <Outlet />
+            </motion.div>
+          </Suspense>
         </main>
       </div>
     </div>

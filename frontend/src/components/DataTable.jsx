@@ -1,5 +1,7 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import EmptyState from './EmptyState';
+import { DURATION, EASE } from '../utils/motion';
 
 export default function DataTable({
   columns = [],
@@ -37,10 +39,13 @@ export default function DataTable({
               const rowKey = row[keyField] ?? idx;
               const isSelected = selectedKey && rowKey === selectedKey;
               return (
-                <tr
+                <motion.tr
                   key={rowKey}
+                  initial={false}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: DURATION.fast, ease: EASE.standard }}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={`transition-colors ${
+                  className={`transition-colors duration-150 ${
                     onRowClick ? 'cursor-pointer hover:bg-[#FAFAFA]' : 'hover:bg-[#FAFAFA]/70'
                   } ${isSelected ? 'bg-[#FAFAFA] ring-1 ring-inset ring-[#18181B]/20' : ''}`}
                 >
@@ -54,7 +59,7 @@ export default function DataTable({
                       {col.render ? col.render(row) : row[col.key]}
                     </td>
                   ))}
-                </tr>
+                </motion.tr>
               );
             })}
           </tbody>

@@ -43,7 +43,7 @@ export default function SafetyOfficerModulePage() {
 
   useEffect(() => {
     api.get('/controls?limit=5').then(({ data }) => setSettings(data.settings || null)).catch(() => {});
-  }, [zones]);
+  }, []);
 
   const handleAlertAction = async (alertId, action) => {
     try {

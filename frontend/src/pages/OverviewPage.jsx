@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   Users,
   Radio,
@@ -31,9 +32,11 @@ import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useMine } from '../contexts/MineContext';
 import { hasPerm } from '../utils/roleConfig';
+import { DURATION, staggerContainer, staggerItem, tapScale } from '../utils/motion';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import StatusBadge from '../components/StatusBadge';
+import ErrorState from '../components/ErrorState';
 import { openExternalSimulator } from '../utils/externalSimulator';
 
 const METRIC_TABS = [
@@ -49,10 +52,13 @@ export default function OverviewPage() {
   const canViewTwin = hasPerm(user, 'digitalTwin', 'view');
   const canAckAlerts = hasPerm(user, 'alerts', 'edit');
   const navigate = useNavigate();
-  const { mineStatus, sensors, zones, workers, alerts, simStatus, refreshAll } = useMine();
+  const { mineStatus, sensors, zones, workers, alerts, simStatus, socketConnected, refreshAll } = useMine();
   const [trendData, setTrendData] = useState([]);
+  const [trendError, setTrendError] = useState('');
   const [equipment, setEquipment] = useState({ fans: [], machinery: [] });
   const [activeMetric, setActiveMetric] = useState('methane');
+  const trendRequestActive = useRef(false);
+  const componentActive = useRef(true);
 
   const kpis = mineStatus?.kpis || {
     totalWorkers: workers.length,
@@ -70,37 +76,53 @@ export default function OverviewPage() {
     totalZones: zones.length,
   };
 
+  const loadTrend = useCallback(async () => {
+    if (trendRequestActive.current) return;
+    trendRequestActive.current = true;
+    try {
+      const { data } = await api.get('/sensors/history?limit=150');
+      if (!componentActive.current) return;
+      const grouped = {};
+      for (const r of [...(data.readings || [])].reverse()) {
+        const label = new Date(r.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        if (!grouped[label]) grouped[label] = { time: label };
+        if (r.category === 'METHANE') grouped[label].methane = r.value;
+        if (r.category === 'CO') grouped[label].co = r.value;
+        if (r.category === 'TEMPERATURE') grouped[label].temp = r.value;
+        if (r.category === 'HUMIDITY') grouped[label].humidity = r.value;
+        if (r.category === 'DUST') grouped[label].dust = r.value;
+      }
+      setTrendData(Object.values(grouped).slice(-24));
+      setTrendError('');
+    } catch (error) {
+      console.error('Failed to load sensor trend history:', error);
+      if (componentActive.current) setTrendError('Unable to load live sensor trend history.');
+    } finally {
+      trendRequestActive.current = false;
+    }
+  }, []);
+
   useEffect(() => {
-    let mounted = true;
-    api
-      .get('/sensors/history?limit=150')
-      .then(({ data }) => {
-        if (!mounted) return;
-        const grouped = {};
-        for (const r of [...(data.readings || [])].reverse()) {
-          const label = new Date(r.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-          if (!grouped[label]) grouped[label] = { time: label };
-          if (r.category === 'METHANE') grouped[label].methane = r.value;
-          if (r.category === 'CO') grouped[label].co = r.value;
-          if (r.category === 'TEMPERATURE') grouped[label].temp = r.value;
-          if (r.category === 'HUMIDITY') grouped[label].humidity = r.value;
-          if (r.category === 'DUST') grouped[label].dust = r.value;
-        }
-        setTrendData(Object.values(grouped).slice(-24));
-      })
-      .catch(() => {});
+    componentActive.current = true;
+    let timeoutId;
+    const refreshTrend = async () => {
+      await loadTrend();
+      if (componentActive.current) timeoutId = setTimeout(refreshTrend, 15000);
+    };
+    refreshTrend();
 
     api
       .get('/digital-twin/equipment')
       .then(({ data }) => {
-        if (mounted) setEquipment({ fans: data.fans || [], machinery: data.machinery || [] });
+        if (componentActive.current) setEquipment({ fans: data.fans || [], machinery: data.machinery || [] });
       })
-      .catch(() => {});
+      .catch((error) => console.error('Failed to load equipment summary:', error));
 
     return () => {
-      mounted = false;
+      componentActive.current = false;
+      clearTimeout(timeoutId);
     };
-  }, [mineStatus?.simulator?.tickCount, sensors]);
+  }, [loadTrend]);
 
   const handleQuickAck = async (alertId) => {
     try {
@@ -127,7 +149,25 @@ export default function OverviewPage() {
       <PageHeader
         title="Mine Operations Overview"
         subtitle="Unified monitoring across underground zones, sensors, workforce check-ins, and equipment"
-        badge={<StatusBadge status={mineStatusLabel} />}
+        badge={
+          <div className="flex items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-xs font-medium ${
+                socketConnected
+                  ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#15803D]'
+                  : 'bg-[#F4F4F5] border-[#D4D4D8] text-[#52525B]'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  socketConnected ? 'bg-[#16A34A] sm-pulse-safe' : 'bg-[#71717A]'
+                }`}
+              />
+              {socketConnected ? 'Live Stream' : 'Frozen · Reconnecting'}
+            </span>
+            <StatusBadge status={mineStatusLabel} />
+          </div>
+        }
         actions={
           <>
             {canControlSim && (
@@ -170,57 +210,80 @@ export default function OverviewPage() {
         }
       />
 
-      {/* 6 Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-        <MetricCard
-          title="Workers Underground"
-          value={`${kpis.workersInside} / ${kpis.totalWorkers}`}
-          subtitle="RFID portal check-ins"
-          icon={Users}
-          tone="info"
-          onClick={() => navigate('/workers')}
-        />
-        <MetricCard
-          title="Active Sensors"
-          value={`${kpis.onlineSensors} / ${kpis.totalSensors}`}
-          subtitle={mineStatus?.dataMode === 'HARDWARE' ? 'Wokwi ESP32 live' : 'SIMULATION mode'}
-          icon={Radio}
-          tone={kpis.onlineSensors > 0 ? 'success' : 'cyan'}
-          onClick={() => navigate('/sensors')}
-        />
-        <MetricCard
-          title="Active Alerts"
-          value={activeAlertsTotal}
-          subtitle={`${kpis.activeWarnings} warning open`}
-          icon={AlertTriangle}
-          tone={activeAlertsTotal > 0 ? 'warning' : 'neutral'}
-          onClick={() => navigate('/alerts')}
-        />
-        <MetricCard
-          title="Critical Alerts"
-          value={kpis.criticalIncidents}
-          subtitle="Immediate response"
-          icon={ShieldAlert}
-          tone={kpis.criticalIncidents > 0 ? 'critical' : 'success'}
-          onClick={() => navigate('/alerts')}
-        />
-        <MetricCard
-          title="Ventilation Fans"
-          value={`${kpis.activeVentilationZones} / ${kpis.totalZones}`}
-          subtitle="Exhaust units active"
-          icon={Fan}
-          tone="cyan"
-          onClick={() => navigate('/equipment')}
-        />
-        <MetricCard
-          title="Overall Mine Status"
-          value={mineStatusLabel}
-          subtitle="User & role governance"
-          icon={ShieldCheck}
-          tone={mineStatusLabel === 'CRITICAL' ? 'critical' : mineStatusLabel === 'WARNING' ? 'warning' : 'success'}
-          onClick={() => navigate('/users')}
-        />
-      </div>
+      {/* 6 Summary Cards — staggered GPU-composited entry */}
+      <motion.div
+        variants={staggerContainer}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4"
+      >
+        <motion.div variants={staggerItem}>
+          <MetricCard
+            title="Workers Underground"
+            value={`${kpis.workersInside} / ${kpis.totalWorkers}`}
+            subtitle="RFID portal check-ins"
+            icon={Users}
+            tone="info"
+            stale={!socketConnected}
+            onClick={() => navigate('/workers')}
+          />
+        </motion.div>
+        <motion.div variants={staggerItem}>
+          <MetricCard
+            title="Active Sensors"
+            value={`${kpis.onlineSensors} / ${kpis.totalSensors}`}
+            subtitle={mineStatus?.dataMode === 'HARDWARE' ? 'Wokwi ESP32 live' : 'SIMULATION mode'}
+            icon={Radio}
+            tone={kpis.onlineSensors > 0 ? 'success' : 'cyan'}
+            stale={!socketConnected}
+            onClick={() => navigate('/sensors')}
+          />
+        </motion.div>
+        <motion.div variants={staggerItem}>
+          <MetricCard
+            title="Active Alerts"
+            value={activeAlertsTotal}
+            subtitle={`${kpis.activeWarnings} warning open`}
+            icon={AlertTriangle}
+            tone={activeAlertsTotal > 0 ? 'warning' : 'neutral'}
+            stale={!socketConnected}
+            onClick={() => navigate('/alerts')}
+          />
+        </motion.div>
+        <motion.div variants={staggerItem}>
+          <MetricCard
+            title="Critical Alerts"
+            value={kpis.criticalIncidents}
+            subtitle="Immediate response"
+            icon={ShieldAlert}
+            tone={kpis.criticalIncidents > 0 ? 'critical' : 'success'}
+            stale={!socketConnected}
+            onClick={() => navigate('/alerts')}
+          />
+        </motion.div>
+        <motion.div variants={staggerItem}>
+          <MetricCard
+            title="Ventilation Fans"
+            value={`${kpis.activeVentilationZones} / ${kpis.totalZones}`}
+            subtitle="Exhaust units active"
+            icon={Fan}
+            tone="cyan"
+            stale={!socketConnected}
+            onClick={() => navigate('/equipment')}
+          />
+        </motion.div>
+        <motion.div variants={staggerItem}>
+          <MetricCard
+            title="Overall Mine Status"
+            value={mineStatusLabel}
+            subtitle="User & role governance"
+            icon={ShieldCheck}
+            tone={mineStatusLabel === 'CRITICAL' ? 'critical' : mineStatusLabel === 'WARNING' ? 'warning' : 'success'}
+            stale={!socketConnected}
+            onClick={() => navigate('/users')}
+          />
+        </motion.div>
+      </motion.div>
 
       {/* Main Row: Mine Zone Health Matrix (no embedded 3D clutter) + Live Alerts Panel */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
@@ -347,24 +410,35 @@ export default function OverviewPage() {
               <p className="text-xs text-[#64748B] mt-0.5">Live sensor history with warning threshold indicator</p>
             </div>
             <div className="flex flex-wrap gap-1 bg-[#F4F4F5] p-1 rounded-lg border border-[#E4E4E7]">
-              {METRIC_TABS.map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveMetric(tab.id)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                    activeMetric === tab.id
-                      ? 'bg-[#18181B] text-white shadow-sm'
-                      : 'text-[#52525B] hover:text-[#09090B]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+              {METRIC_TABS.map((tab) => {
+                const isActive = activeMetric === tab.id;
+                return (
+                  <motion.button
+                    key={tab.id}
+                    whileTap={tapScale}
+                    onClick={() => setActiveMetric(tab.id)}
+                    className={`relative px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                      isActive ? 'text-white' : 'text-[#52525B] hover:text-[#09090B]'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="overviewMetricTab"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 rounded-md bg-[#18181B] shadow-sm"
+                      />
+                    )}
+                    <span className="relative z-10">{tab.label}</span>
+                  </motion.button>
+                );
+              })}
             </div>
           </div>
 
           <div className="h-64 w-full">
-            {trendData.length === 0 ? (
+            {trendError ? (
+              <ErrorState title="Trend Data Unavailable" message={trendError} onRetry={loadTrend} />
+            ) : trendData.length === 0 ? (
               <div className="h-full rounded-xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] flex flex-col items-center justify-center text-center p-6 gap-2.5">
                 <Activity className="h-6 w-6 text-[#2563EB]" />
                 <div>
@@ -385,8 +459,8 @@ export default function OverviewPage() {
                     <XAxis dataKey="time" stroke="#71717A" fontSize={11} />
                     <YAxis stroke="#71717A" fontSize={11} />
                     <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderColor: '#E4E4E7', borderRadius: '8px', fontSize: '12px', color: '#09090B' }} />
-                    <Line type="monotone" dataKey="temp" name="Temperature (°C)" stroke="#EA580C" strokeWidth={2.2} dot={false} />
-                    <Line type="monotone" dataKey="humidity" name="Humidity (%)" stroke="#0891B2" strokeWidth={2.2} dot={false} />
+                    <Line type="monotone" dataKey="temp" name="Temperature (°C)" stroke="#EA580C" strokeWidth={2.2} dot={false} animationDuration={DURATION.chart} />
+                    <Line type="monotone" dataKey="humidity" name="Humidity (%)" stroke="#0891B2" strokeWidth={2.2} dot={false} animationDuration={DURATION.chart} />
                   </LineChart>
                 ) : (
                   <AreaChart data={trendData}>
@@ -415,6 +489,7 @@ export default function OverviewPage() {
                       stroke={currentTabMeta.color}
                       fill="url(#telemetryArea)"
                       strokeWidth={2.2}
+                      animationDuration={DURATION.chart}
                     />
                   </AreaChart>
                 )}

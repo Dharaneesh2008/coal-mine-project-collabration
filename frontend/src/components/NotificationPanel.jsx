@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Bell, CheckCircle2, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import StatusBadge from './StatusBadge';
+import { dropdownPanel } from '../utils/motion';
 
 export default function NotificationPanel({
   open,
@@ -18,10 +19,10 @@ export default function NotificationPanel({
     <AnimatePresence>
       {open && (
         <motion.div
-          initial={{ opacity: 0, y: -8, scale: 0.98 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -8, scale: 0.98 }}
-          transition={{ duration: 0.14 }}
+          variants={dropdownPanel}
+          initial="initial"
+          animate="animate"
+          exit="exit"
           className="absolute right-0 top-12 w-80 sm:w-96 z-50 rounded-xl bg-white border border-[#E4E4E7] shadow-2xl overflow-hidden"
         >
           <div className="px-4 py-3 border-b border-[#E4E4E7] bg-[#FAFAFA] flex items-center justify-between">

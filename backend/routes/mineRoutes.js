@@ -9,7 +9,7 @@ const SystemSetting = require('../models/SystemSetting');
 const User = require('../models/User');
 const Role = require('../models/Role');
 const AuditLog = require('../models/AuditLog');
-const { authenticateJWT, applyZoneFilter, applyWorkerZoneFilter } = require('../middleware/auth');
+const { authenticateJWT, authorizeAnyPermission, applyZoneFilter, applyWorkerZoneFilter } = require('../middleware/auth');
 const { getSimulatorStatus } = require('../simulator/sensorSimulator');
 const { getDatabaseMode } = require('../config/db');
 const { hasPermission } = require('../utils/rbacConfig');
@@ -17,7 +17,11 @@ const { hasPermission } = require('../utils/rbacConfig');
 const router = express.Router();
 
 // GET /api/mine/zones - zone-scoped zones list
-router.get('/zones', authenticateJWT, async (req, res, next) => {
+router.get(
+  '/zones',
+  authenticateJWT,
+  authorizeAnyPermission([['mineZones', 'view'], ['dashboard', 'view'], ['digitalTwin', 'view']]),
+  async (req, res, next) => {
   try {
     const scoped = applyZoneFilter(req, {}, req.query.zoneId, 'zoneId');
     if (!scoped.allowed) {
@@ -78,6 +82,8 @@ router.get('/status', authenticateJWT, async (req, res, next) => {
     const onlineSensors = sensors.filter((s) => s.connectionStatus === 'ONLINE' && s.deviceId !== 'AWAITING-WOKWI').length;
     const offlineSensors = sensors.length - onlineSensors;
 
+    const canSeeEquipment = req.isSuperAdmin || hasPermission(req.effectivePermissions, 'equipment', 'view');
+
     const timeline = [
       ...recentAlerts.slice(0, 5).map((a) => ({
         id: a.alertId,
@@ -88,7 +94,7 @@ router.get('/status', authenticateJWT, async (req, res, next) => {
         zoneId: a.zoneId,
         timestamp: a.createdAt,
       })),
-      ...recentControls.slice(0, 5).map((c) => ({
+      ...(canSeeEquipment ? recentControls.slice(0, 5) : []).map((c) => ({
         id: c.eventId,
         type: 'CONTROL',
         severity: c.action === 'ACTIVATE' ? 'WARNING' : 'NORMAL',

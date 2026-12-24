@@ -1,6 +1,8 @@
 const express = require('express');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const Device = require('../models/Device');
+const MineZone = require('../models/MineZone');
 const { authenticateJWT, authorizePermission } = require('../middleware/auth');
 const { logAudit } = require('../services/auditService');
 
@@ -24,13 +26,24 @@ router.post('/', authenticateJWT, authorizePermission('integrations', 'create'),
       return res.status(400).json({ error: 'deviceId, name, and zoneId are required.' });
     }
 
-    const rawKey = apiKey || `key-${Math.random().toString(36).slice(2, 12)}`;
+    const normalizedZone = String(zoneId).toUpperCase().trim();
+    if (normalizedZone !== 'ALL') {
+      const zoneExists = await MineZone.exists({ zoneId: normalizedZone });
+      if (!zoneExists) {
+        return res.status(400).json({ error: `Invalid zoneId: ${normalizedZone}.` });
+      }
+    }
+
+    const rawKey = apiKey ? String(apiKey).trim() : `mk_${crypto.randomBytes(18).toString('hex')}`;
+    if (rawKey.length < 12) {
+      return res.status(400).json({ error: 'Device API key must be at least 12 characters.' });
+    }
     const apiKeyHash = await bcrypt.hash(rawKey, 10);
 
     const device = await Device.create({
       deviceId: String(deviceId).trim().toUpperCase(),
       name: String(name).trim(),
-      zoneId,
+      zoneId: normalizedZone,
       hardwareType: hardwareType || 'ESP32-WROOM-32',
       supportedSensors: supportedSensors || ['MQ-4', 'MQ-7', 'DHT22', 'PMS5003'],
       apiKeyHash,
@@ -63,9 +76,21 @@ router.put('/:deviceId', authenticateJWT, authorizePermission('integrations', 'e
     const { name, zoneId, hardwareType, status, firmwareVersion } = req.body || {};
     const updates = {};
     if (name !== undefined) updates.name = String(name).trim();
-    if (zoneId !== undefined) updates.zoneId = zoneId;
+    if (zoneId !== undefined) {
+      const normalizedZone = String(zoneId).toUpperCase().trim();
+      if (normalizedZone !== 'ALL') {
+        const zoneExists = await MineZone.exists({ zoneId: normalizedZone });
+        if (!zoneExists) return res.status(400).json({ error: `Invalid zoneId: ${normalizedZone}.` });
+      }
+      updates.zoneId = normalizedZone;
+    }
     if (hardwareType !== undefined) updates.hardwareType = hardwareType;
-    if (status !== undefined) updates.status = status;
+    if (status !== undefined) {
+      if (!['ONLINE', 'OFFLINE', 'PROVISIONED'].includes(status)) {
+        return res.status(400).json({ error: `Invalid device status: ${status}.` });
+      }
+      updates.status = status;
+    }
     if (firmwareVersion !== undefined) updates.firmwareVersion = firmwareVersion;
 
     const device = await Device.findOneAndUpdate({ deviceId: id }, updates, { new: true }).select('-apiKeyHash');

@@ -170,7 +170,7 @@ export default function SensorsPage() {
   const activeSensor = sensors.find((s) => s.sensorId === selectedSensorId) || filtered[0];
 
   useEffect(() => {
-    if (!activeSensor) return;
+    if (!activeSensor?.sensorId) return;
     api
       .get(`/sensors/${activeSensor.sensorId}?limit=30`)
       .then(({ data }) => {
@@ -183,7 +183,23 @@ export default function SensorsPage() {
         );
       })
       .catch(() => {});
-  }, [activeSensor?.sensorId, activeSensor?.latestValue]);
+  }, [activeSensor?.sensorId, drawerOpen]);
+
+  useEffect(() => {
+    if (!drawerOpen || !activeSensor || activeSensor.status === 'OFFLINE') return;
+    if (activeSensor.latestValue == null) return;
+    const label = new Date(activeSensor.lastUpdated || Date.now()).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    setHistory((prev) => {
+      if (prev.length > 0 && prev[prev.length - 1].time === label && prev[prev.length - 1].calibrated === activeSensor.latestValue) {
+        return prev;
+      }
+      return [...prev, { time: label, calibrated: activeSensor.latestValue, rawAdc: activeSensor.rawAdc }].slice(-30);
+    });
+  }, [drawerOpen, activeSensor?.sensorId, activeSensor?.latestValue, activeSensor?.lastUpdated, activeSensor?.rawAdc, activeSensor?.status]);
 
   const onlineCount = sensors.filter((s) => s.connectionStatus === 'ONLINE').length;
   const alertNodes = sensors.filter((s) => s.status === 'WARNING' || s.status === 'CRITICAL').length;

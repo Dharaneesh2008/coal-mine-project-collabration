@@ -7,7 +7,12 @@ let memoryServer = null;
 let dbMode = 'external';
 
 async function connectDatabase() {
-  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/mine_twin_db';
+  const isProd = process.env.NODE_ENV === 'production';
+  const uri = process.env.MONGODB_URI || (isProd ? '' : 'mongodb://127.0.0.1:27017/mine_twin_db');
+
+  if (isProd && !uri) {
+    throw new Error('MONGODB_URI must be configured when NODE_ENV=production. Embedded fallback is disabled.');
+  }
 
   try {
     await mongoose.connect(uri, {
@@ -17,7 +22,7 @@ async function connectDatabase() {
     console.log(`[DB] Connected to external MongoDB at ${uri}`);
     return { mode: dbMode, uri };
   } catch (err) {
-    if (process.env.ALLOW_EMBEDDED_MONGO === 'false') {
+    if (isProd || process.env.ALLOW_EMBEDDED_MONGO === 'false') {
       throw err;
     }
 

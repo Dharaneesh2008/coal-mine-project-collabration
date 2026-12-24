@@ -48,17 +48,19 @@ function buildMatrix(overrides = {}, allTrue = false) {
   return matrix;
 }
 
+const IMMUTABLE_AUDIT_ACTIONS = new Set(['create', 'edit', 'delete']);
+
 const DEFAULT_ROLE_DEFINITIONS = [
   {
     name: 'Super Admin',
     slug: 'super-admin',
     badgeText: 'SUPER ADMIN',
-    description: 'Unrestricted master governance across all modules, users, roles, zones, telemetry, hardware, and system security.',
+    description: 'Unrestricted master governance across all modules, users, roles, zones, telemetry, hardware, and system security (audit logs remain strictly immutable).',
     isSystem: true,
     isSuperAdmin: true,
     isActive: true,
     defaultZoneScope: 'ALL',
-    permissions: buildMatrix({}, true),
+    permissions: buildMatrix({ auditLogs: allowActions('view', 'export', 'approve', 'manage') }, true),
   },
   {
     name: 'Mine Manager',
@@ -188,7 +190,11 @@ function normalizePermissionMatrix(rawPerms = {}, forceAllTrue = false) {
     normalized[mod] = {};
     const src = rawPerms?.[mod] || {};
     for (const act of ACTIONS) {
-      normalized[mod][act] = forceAllTrue ? true : Boolean(src[act]);
+      if (mod === 'auditLogs' && IMMUTABLE_AUDIT_ACTIONS.has(act)) {
+        normalized[mod][act] = false;
+      } else {
+        normalized[mod][act] = forceAllTrue ? true : Boolean(src[act]);
+      }
     }
   }
   return normalized;
@@ -205,7 +211,9 @@ function mergePermissions(rolePerms = {}, customPerms = null, isSuperAdmin = fal
   for (const mod of MODULE_KEYS) {
     if (customPerms[mod] && typeof customPerms[mod] === 'object') {
       for (const act of ACTIONS) {
-        if (typeof customPerms[mod][act] === 'boolean') {
+        if (mod === 'auditLogs' && IMMUTABLE_AUDIT_ACTIONS.has(act)) {
+          merged[mod][act] = false;
+        } else if (typeof customPerms[mod][act] === 'boolean') {
           merged[mod][act] = customPerms[mod][act];
         }
       }
@@ -214,9 +222,19 @@ function mergePermissions(rolePerms = {}, customPerms = null, isSuperAdmin = fal
   return merged;
 }
 
-function hasPermission(effectivePerms, moduleKey, action) {
-  if (!effectivePerms || !moduleKey || !action) return false;
+function hasPermission(effectivePerms, moduleKey, action, isSuperAdmin = false) {
+  if (!moduleKey || !action) return false;
+  if (moduleKey === 'auditLogs' && IMMUTABLE_AUDIT_ACTIONS.has(action)) return false;
+  if (isSuperAdmin) return true;
+  if (!effectivePerms) return false;
   return Boolean(effectivePerms?.[moduleKey]?.[action]);
+}
+
+function can(userOrCtx, moduleKey, action) {
+  if (!userOrCtx || !moduleKey || !action) return false;
+  const isSuper = Boolean(userOrCtx.isSuperAdmin || userOrCtx.roleDoc?.isSuperAdmin || userOrCtx.role === 'Super Admin');
+  const perms = userOrCtx.effectivePermissions || userOrCtx.permissions || userOrCtx;
+  return hasPermission(perms, moduleKey, action, isSuper);
 }
 
 function getDefaultRoleDefinition(roleName) {
@@ -227,9 +245,11 @@ module.exports = {
   ACTIONS,
   MODULES,
   MODULE_KEYS,
+  IMMUTABLE_AUDIT_ACTIONS,
   DEFAULT_ROLE_DEFINITIONS,
   normalizePermissionMatrix,
   mergePermissions,
   hasPermission,
+  can,
   getDefaultRoleDefinition,
 };

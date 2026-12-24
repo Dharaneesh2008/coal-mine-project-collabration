@@ -52,7 +52,7 @@ export default function EquipmentPage() {
 
   useEffect(() => {
     loadEquipment();
-  }, [zones]);
+  }, [zones.length]);
 
   const handleZoneControl = async (zoneId, targetType, action, value) => {
     try {

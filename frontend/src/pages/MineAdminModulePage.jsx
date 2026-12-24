@@ -42,7 +42,7 @@ export default function MineAdminModulePage() {
 
   useEffect(() => {
     loadAdminAssets();
-  }, [zones, mineStatus?.dataMode]);
+  }, [mineStatus?.dataMode]);
 
   const handleQuickDeviceRegister = async (e) => {
     e.preventDefault();

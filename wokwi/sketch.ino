@@ -168,11 +168,18 @@ void loop() {
   String jsonBody;
   serializeJson(payloadDoc, jsonBody);
 
+  // Local fail-safe safety evaluation (MUST execute even when WiFi or backend is offline!)
+  bool localWarning  = (methanePpm >= 800.0f)  || (coPpm >= 35.0f)  || (temperature >= 34.0f) || (dustUgM3 >= 120.0f) || (airQuality >= 150.0f);
+  bool localCritical = (methanePpm >= 1500.0f) || (coPpm >= 100.0f) || (temperature >= 40.0f) || (dustUgM3 >= 250.0f) || (airQuality >= 250.0f);
+  if (localCritical || localWarning) {
+    applyControlOutputs(true, localCritical, localCritical ? "LOCAL_CRITICAL" : "LOCAL_WARNING");
+  }
+
   // Print clean single-line JSON so it can also be pasted directly into Hardware Console
   Serial.println(jsonBody);
 
   if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("[HTTP] Skipped - WiFi disconnected.");
+    Serial.println("[HTTP] Skipped - WiFi disconnected (local safety alarm remains active).");
     return;
   }
 
@@ -207,8 +214,8 @@ void loop() {
     JsonDocument respDoc;
     DeserializationError err = deserializeJson(respDoc, resp);
     if (!err && respDoc["controls"].is<JsonObject>()) {
-      bool fanActive = respDoc["controls"]["fanActive"] | false;
-      bool buzzerActive = respDoc["controls"]["buzzerActive"] | false;
+      bool fanActive = (respDoc["controls"]["fanActive"] | false) || localWarning || localCritical;
+      bool buzzerActive = (respDoc["controls"]["buzzerActive"] | false) || localCritical;
       const char* zStatus = respDoc["controls"]["zoneStatus"] | "NORMAL";
       applyControlOutputs(fanActive, buzzerActive, String(zStatus));
     } else {

@@ -12,10 +12,10 @@ export default function LiveStatusIndicator({ connected, mode = 'SIMULATION', co
       >
         <span
           className={`h-2 w-2 rounded-full ${
-            connected ? 'bg-[#16A34A] animate-pulse' : 'bg-[#D97706]'
+            connected ? 'bg-[#16A34A] sm-pulse-safe' : 'bg-[#D97706]'
           }`}
         />
-        {!compact && <span>{connected ? 'Live Stream' : 'Reconnecting'}</span>}
+        {!compact && <span>{connected ? 'Live Stream' : 'Frozen / Reconnecting'}</span>}
       </span>
 
       <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-[#09090B] border border-[#27272A] text-white">

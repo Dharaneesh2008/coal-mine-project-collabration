@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { getRoleMeta, getSidebarNavForUser } from '../utils/roleConfig';
+import { DURATION, EASE, SPRING } from '../utils/motion';
 
 function getNavGroup(to) {
   if (['/analytics', '/history', '/reports'].includes(to)) return 'Intelligence & Audits';
@@ -105,18 +106,26 @@ function SidebarContent({
                 className={({ isActive }) =>
                   `group relative flex items-center ${
                     collapsed ? 'justify-center px-2' : 'justify-between px-3'
-                  } py-2 rounded-lg text-[13px] font-medium transition-all ${
+                  } py-2 rounded-lg text-[13px] font-medium transition-colors duration-150 ${
                     isActive
-                      ? 'bg-white text-[#09090B] font-semibold shadow-sm'
+                      ? 'text-[#09090B] font-semibold'
                       : 'text-[#A1A1AA] hover:text-white hover:bg-[#18181B]'
                   }`
                 }
               >
                 {({ isActive }) => (
                   <>
-                    <div className="flex items-center gap-3 min-w-0">
+                    {isActive && (
+                      <motion.span
+                        layoutId={isMobile ? 'sidebarActivePillMobile' : 'sidebarActivePill'}
+                        transition={SPRING.snappy}
+                        className="absolute inset-0 rounded-lg bg-white shadow-sm"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <div className="relative z-10 flex items-center gap-3 min-w-0">
                       <Icon
-                        className={`h-4 w-4 shrink-0 ${
+                        className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105 ${
                           isActive ? 'text-[#09090B]' : 'text-[#71717A] group-hover:text-white'
                         }`}
                       />
@@ -125,10 +134,10 @@ function SidebarContent({
 
                     {to === '/alerts' && activeAlertsCount > 0 && (
                       <span
-                        className={`${
+                        className={`relative z-10 ${
                           collapsed ? 'absolute -top-0.5 -right-0.5 px-1 text-[10px]' : 'px-2 py-0.5 text-[11px]'
                         } rounded-full ${
-                          criticalAlertsCount > 0 ? 'bg-[#DC2626]' : 'bg-[#D97706]'
+                          criticalAlertsCount > 0 ? 'bg-[#DC2626] sm-pulse-safe' : 'bg-[#D97706]'
                         } text-white font-mono font-semibold`}
                       >
                         {activeAlertsCount}
@@ -136,10 +145,10 @@ function SidebarContent({
                     )}
 
                     {to === '/digital-twin' && !collapsed && (
-                      <span className="flex items-center gap-1 text-[10px] font-mono opacity-80">
+                      <span className="relative z-10 flex items-center gap-1 text-[10px] font-mono opacity-80">
                         <span
                           className={`h-1.5 w-1.5 rounded-full ${
-                            isActive ? 'bg-[#16A34A]' : 'bg-[#22C55E] animate-pulse'
+                            isActive ? 'bg-[#16A34A]' : 'bg-[#22C55E] sm-pulse-safe'
                           }`}
                         />
                         3D
@@ -147,7 +156,7 @@ function SidebarContent({
                     )}
 
                     {collapsed && (
-                      <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs font-medium text-white whitespace-nowrap shadow-xl z-50">
+                      <span className="pointer-events-none opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-150 absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs font-medium text-white whitespace-nowrap shadow-xl z-50">
                         {label}
                       </span>
                     )}
@@ -206,12 +215,18 @@ export default function Sidebar({
 }) {
   return (
     <>
-      <aside
-        className={`no-print hidden lg:block shrink-0 transition-all duration-200 ${
-          collapsed ? 'w-[74px]' : 'w-64'
-        }`}
+      <motion.aside
+        initial={false}
+        animate={{ width: collapsed ? 74 : 256 }}
+        transition={{ duration: DURATION.normal, ease: EASE.standard }}
+        className="no-print hidden lg:block shrink-0"
       >
-        <div className={`fixed top-0 bottom-0 left-0 z-30 transition-all duration-200 ${collapsed ? 'w-[74px]' : 'w-64'}`}>
+        <motion.div
+          initial={false}
+          animate={{ width: collapsed ? 74 : 256 }}
+          transition={{ duration: DURATION.normal, ease: EASE.standard }}
+          className="fixed top-0 bottom-0 left-0 z-30"
+        >
           <SidebarContent
             collapsed={collapsed}
             onToggleCollapse={onToggleCollapse}
@@ -220,8 +235,8 @@ export default function Sidebar({
             user={user}
             onLogout={onLogout}
           />
-        </div>
-      </aside>
+        </motion.div>
+      </motion.aside>
 
       <AnimatePresence>
         {mobileOpen && (

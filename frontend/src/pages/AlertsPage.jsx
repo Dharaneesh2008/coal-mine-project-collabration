@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, ArrowUpRight, CheckCircle2, Info, Plus, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react';
+import { alertSlideIn, DURATION, EASE, modalOverlay, modalPanel, tapScale } from '../utils/motion';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -156,14 +158,22 @@ export default function AlertsPage() {
         <MetricCard title="Resolved Incidents" value={resolvedCount} subtitle="Closed & logged" icon={ShieldCheck} tone="success" />
       </div>
 
-      {feedback && (
-        <div className="p-3 rounded-lg bg-white border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
-          <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4" aria-label="Dismiss">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
+      <AnimatePresence>
+        {feedback && (
+          <motion.div
+            variants={alertSlideIn}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="p-3 rounded-lg bg-white border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between shadow-sm"
+          >
+            <span>{feedback}</span>
+            <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4" aria-label="Dismiss">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <FilterBar>
         <SearchBar value={search} onChange={setSearch} placeholder="Search alert ID, sensor ID, or incident details..." />
@@ -190,30 +200,44 @@ export default function AlertsPage() {
       </FilterBar>
 
       <div className="space-y-3">
-        {filtered.map((a) => (
-          <div
-            key={a.alertId}
-            onClick={() => setSelectedAlert(a)}
-            className={`mono-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 cursor-pointer hover:bg-[#FAFAFA] transition-colors border-l-4 ${
-              a.severity === 'CRITICAL' ? 'border-l-[#DC2626]' : 'border-l-[#D97706]'
-            }`}
-          >
-            <div className="space-y-1.5 flex-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-mono text-[#0F172A] font-semibold">{a.alertId}</span>
-                <StatusBadge status={a.severity} size="xs" />
-                <StatusBadge status={a.status} size="xs" />
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#F4F4F5] border border-[#E4E4E7] text-[#52525B]">
-                  {a.zoneId} • {a.sensorId}
-                </span>
-                <span className="text-[11px] font-mono text-[#64748B]">
-                  {new Date(a.createdAt).toLocaleString()}
-                </span>
-              </div>
-              <h3 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
-                <AlertTriangle className={`h-4 w-4 shrink-0 ${a.severity === 'CRITICAL' ? 'text-[#DC2626]' : 'text-[#D97706]'}`} />
-                <span className="truncate">{a.title}</span>
-              </h3>
+        <AnimatePresence initial={false}>
+          {filtered.map((a, idx) => {
+            const isCritUnack = a.severity === 'CRITICAL' && a.status === 'ACTIVE';
+            return (
+              <motion.div
+                key={a.alertId}
+                variants={alertSlideIn}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                transition={{ duration: DURATION.normal, delay: Math.min(idx, 8) * 0.02, ease: EASE.standard }}
+                onClick={() => setSelectedAlert(a)}
+                className={`mono-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 cursor-pointer hover:bg-[#FAFAFA] transition-colors border-l-4 ${
+                  a.severity === 'CRITICAL' ? 'border-l-[#DC2626]' : 'border-l-[#D97706]'
+                } ${isCritUnack ? 'ring-1 ring-[#DC2626]/30' : ''}`}
+              >
+                <div className="space-y-1.5 flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-mono text-[#0F172A] font-semibold">{a.alertId}</span>
+                    <StatusBadge status={a.severity} size="xs" />
+                    <StatusBadge status={a.status} size="xs" />
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#F4F4F5] border border-[#E4E4E7] text-[#52525B]">
+                      {a.zoneId} • {a.sensorId}
+                    </span>
+                    <span className="text-[11px] font-mono text-[#64748B]">
+                      {new Date(a.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
+                    <AlertTriangle
+                      className={`h-4 w-4 shrink-0 ${
+                        a.severity === 'CRITICAL'
+                          ? `text-[#DC2626] ${isCritUnack ? 'sm-pulse-safe' : ''}`
+                          : 'text-[#D97706]'
+                      }`}
+                    />
+                    <span className="truncate">{a.title}</span>
+                  </h3>
               <p className="text-xs text-[#64748B]">{a.message}</p>
               <div className="text-xs text-[#64748B]">
                 Auto-Safety Action: <strong className="text-[#0F172A]">{a.autoActionTaken}</strong>
@@ -258,8 +282,10 @@ export default function AlertsPage() {
                 ) : null
               )}
             </div>
-          </div>
-        ))}
+          </motion.div>
+            );
+          })}
+        </AnimatePresence>
 
         {filtered.length === 0 && (
           <EmptyState
@@ -361,9 +387,25 @@ export default function AlertsPage() {
         onCancel={() => setDeleteConfirmId(null)}
       />
 
-      {showReportModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form onSubmit={handleSubmitIncident} className="mono-card max-w-md w-full p-6 space-y-4 shadow-xl">
+      <AnimatePresence>
+        {showReportModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              variants={modalOverlay}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              onClick={() => setShowReportModal(false)}
+              className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
+            />
+            <motion.form
+              variants={modalPanel}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              onSubmit={handleSubmitIncident}
+              className="relative z-10 mono-card max-w-md w-full p-6 space-y-4 shadow-xl"
+            >
             <div className="flex items-center justify-between pb-3 border-b border-[#E4E4E7]">
               <h3 className="text-base font-semibold text-[#09090B]">Report Safety Hazard / Incident</h3>
               <button type="button" onClick={() => setShowReportModal(false)} className="text-[#71717A] hover:text-[#09090B]">
@@ -435,13 +477,14 @@ export default function AlertsPage() {
               <button type="button" onClick={() => setShowReportModal(false)} className="mono-btn-secondary px-4 py-2 text-xs">
                 Cancel
               </button>
-              <button type="submit" className="mono-btn-primary px-4 py-2 text-xs">
+              <motion.button whileTap={tapScale} type="submit" className="mono-btn-primary px-4 py-2 text-xs">
                 Submit Incident Report
-              </button>
+              </motion.button>
             </div>
-          </form>
+          </motion.form>
         </div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
   );
 }

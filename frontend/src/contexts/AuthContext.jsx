@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
-import { getSocket } from '../services/socket';
+import { disconnectSocket, getSocket, reconnectSocketWithToken } from '../services/socket';
 
 const AuthContext = createContext(null);
 
@@ -25,10 +25,14 @@ export function AuthProvider({ children }) {
       const { data } = await api.get('/auth/me');
       setUser(data.user);
       localStorage.setItem('minetwin_user', JSON.stringify(data.user));
-    } catch {
-      localStorage.removeItem('minetwin_token');
-      localStorage.removeItem('minetwin_user');
-      setUser(null);
+    } catch (error) {
+      if (error.response?.status === 401) {
+        localStorage.removeItem('minetwin_token');
+        localStorage.removeItem('minetwin_user');
+        setUser(null);
+      } else {
+        console.error('Unable to verify saved session:', error);
+      }
     } finally {
       setLoading(false);
     }
@@ -55,6 +59,7 @@ export function AuthProvider({ children }) {
     const { data } = await api.post('/auth/login', { email, password });
     localStorage.setItem('minetwin_token', data.token);
     localStorage.setItem('minetwin_user', JSON.stringify(data.user));
+    reconnectSocketWithToken();
     setUser(data.user);
     return data.user;
   };
@@ -65,6 +70,7 @@ export function AuthProvider({ children }) {
     } catch {
       // ignore logout transport errors
     }
+    disconnectSocket();
     localStorage.removeItem('minetwin_token');
     localStorage.removeItem('minetwin_user');
     setUser(null);

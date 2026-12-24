@@ -12,6 +12,7 @@ const {
   canAccessZone,
 } = require('../middleware/auth');
 const { ingestSensorReading, ingestEsp32Payload } = require('../services/ingestionService');
+const { can } = require('../utils/rbacConfig');
 const { logAudit } = require('../services/auditService');
 const { emitEvent } = require('../sockets/socketManager');
 
@@ -67,9 +68,13 @@ router.get(
 // GET /api/sensors/device-state - snapshot for external simulator bench / Wokwi console
 router.get('/device-state', authenticateDeviceOrAdmin, async (req, res, next) => {
   try {
+    if (req.user && !can(req, 'sensors', 'view') && !can(req, 'integrations', 'view')) {
+      return res.status(403).json({ error: 'Permission denied to read device telemetry snapshot.' });
+    }
+    const zoneFilter = req.device && req.device.zoneId && req.device.zoneId !== 'ALL' ? { zoneId: req.device.zoneId } : {};
     const [sensors, zones, settings] = await Promise.all([
-      Sensor.find().sort({ sensorId: 1 }),
-      MineZone.find().sort({ zoneId: 1 }),
+      Sensor.find(zoneFilter).sort({ sensorId: 1 }),
+      MineZone.find(zoneFilter).sort({ zoneId: 1 }),
       SystemSetting.findOne({ key: 'GLOBAL' }),
     ]);
     res.json({
@@ -280,7 +285,7 @@ router.put('/:id', authenticateJWT, authorizePermission('sensors', 'edit'), asyn
     if (locationLabel !== undefined) sensor.location = { ...sensor.location, label: String(locationLabel).trim() };
     if (deviceId !== undefined) sensor.deviceId = String(deviceId).trim();
     if (connectionStatus !== undefined) {
-      if (!['ONLINE', 'OFFLINE'].includes(connectionStatus)) {
+      if (!['ONLINE', 'OFFLINE', 'INTERMITTENT'].includes(connectionStatus)) {
         return res.status(400).json({ error: `Invalid connectionStatus: ${connectionStatus}.` });
       }
       sensor.connectionStatus = connectionStatus;
@@ -362,7 +367,7 @@ router.delete('/:id', authenticateJWT, authorizePermission('sensors', 'delete'),
 // POST /api/sensors/data - common ingestion endpoint for ESP32/Wokwi hardware and manual tests
 router.post('/data', authenticateDeviceOrAdmin, async (req, res, next) => {
   try {
-    if (req.user && !req.isSuperAdmin && !req.effectivePermissions?.integrations?.manage && !req.effectivePermissions?.sensors?.edit && !req.effectivePermissions?.settings?.manage) {
+    if (req.user && !can(req, 'integrations', 'manage') && !can(req, 'sensors', 'edit') && !can(req, 'settings', 'manage')) {
       return res.status(403).json({ error: 'Permission denied to manually ingest sensor telemetry.' });
     }
 
@@ -383,6 +388,14 @@ router.post('/data', authenticateDeviceOrAdmin, async (req, res, next) => {
 
     if (!hasMeasurements) {
       return res.status(400).json({ error: 'Payload must include sensorId, zoneId, or sensor measurements.' });
+    }
+
+    if (req.device && req.device.zoneId && req.device.zoneId !== 'ALL') {
+      const targetZone = String(payload.zoneId || '').toUpperCase().trim();
+      if (targetZone && targetZone !== req.device.zoneId) {
+        return res.status(403).json({ error: `Device ${req.device.deviceId} is restricted to zone ${req.device.zoneId}.` });
+      }
+      payload.zoneId = req.device.zoneId;
     }
 
     const sourceType = req.device ? 'HARDWARE' : payload.sourceType || 'HARDWARE';
@@ -411,9 +424,11 @@ router.post('/data', authenticateDeviceOrAdmin, async (req, res, next) => {
       SystemSetting.findOne({ key: 'GLOBAL' }),
     ]);
     const hardwareLocked = (settings?.dataMode || 'SIMULATION') === 'HARDWARE' && settings?.hardwareCommandLock !== false;
-    const fanActive = hardwareLocked ? false : zones.some((z) => z.ventilationActive);
-    const buzzerActive = hardwareLocked ? false : zones.some((z) => z.buzzerActive);
-    const fanSpeedPercent = hardwareLocked ? 0 : zones.reduce((max, z) => Math.max(max, z.fanSpeedPercent || 0), 0);
+    // Fail-safe: hardwareCommandLock blocks manual downward/shutdown overrides,
+    // never silencing an active hazard alarm or stopping required emergency ventilation.
+    const fanActive = zones.some((z) => z.ventilationActive);
+    const buzzerActive = zones.some((z) => z.buzzerActive);
+    const fanSpeedPercent = zones.reduce((max, z) => Math.max(max, z.fanSpeedPercent || 0), 0);
     const hasCritical = zones.some((z) => z.status === 'CRITICAL');
     const hasWarning = zones.some((z) => z.status === 'WARNING');
 

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import api from '../services/api';
 import { getSocket } from '../services/socket';
 import { useAuth } from './AuthContext';
@@ -18,6 +18,8 @@ export function MineProvider({ children }) {
   const [simStatus, setSimStatus] = useState({ running: true, scenario: 'NORMAL', intervalMs: 3000 });
   const [socketConnected, setSocketConnected] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const refreshSequence = useRef(0);
 
   const canSeeWorkers = Boolean(user && !isWorkerRole(user) && (hasPerm(user, 'workers', 'view') || hasPerm(user, 'digitalTwin', 'view')));
   const canSeeAlerts = Boolean(user && (hasPerm(user, 'alerts', 'view') || hasPerm(user, 'dashboard', 'view')));
@@ -25,6 +27,7 @@ export function MineProvider({ children }) {
   const canSeeOps = Boolean(user && !isWorkerRole(user) && (hasPerm(user, 'alerts', 'view') || hasPerm(user, 'dashboard', 'view') || hasPerm(user, 'mineZones', 'view')));
 
   const refreshAll = useCallback(async () => {
+    const sequence = ++refreshSequence.current;
     if (!isAuthenticated || !user) {
       setMineStatus(null);
       setSensors([]);
@@ -32,42 +35,64 @@ export function MineProvider({ children }) {
       setWorkers([]);
       setAlerts([]);
       setOperations([]);
+      setLoadError('');
+      setLoading(false);
       return;
     }
 
     setLoading(true);
     try {
-      const [statusRes, workersRes, alertsRes, opsRes] = await Promise.all([
-        api.get('/mine/status').catch(() => ({ data: null })),
-        canSeeWorkers ? api.get('/workers').catch(() => ({ data: { workers: [] } })) : Promise.resolve({ data: { workers: [] } }),
-        canSeeAlerts ? api.get('/alerts?limit=50').catch(() => ({ data: { alerts: [] } })) : Promise.resolve({ data: { alerts: [] } }),
-        canSeeOps ? api.get('/operations').catch(() => ({ data: { tasks: [] } })) : Promise.resolve({ data: { tasks: [] } }),
-      ]);
+      const requests = [
+        {
+          label: 'mine status',
+          request: api.get('/mine/status'),
+          apply: ({ data }) => {
+            setMineStatus(data);
+            setZones(data.zones || []);
+            setSensors(canSeeSensors ? data.sensors || [] : []);
+            if (data.simulator) setSimStatus(data.simulator);
+          },
+        },
+        ...(canSeeWorkers
+          ? [{ label: 'workers', request: api.get('/workers'), apply: ({ data }) => setWorkers(data.workers || []) }]
+          : []),
+        ...(canSeeAlerts
+          ? [{ label: 'alerts', request: api.get('/alerts?limit=50'), apply: ({ data }) => setAlerts(data.alerts || []) }]
+          : []),
+        ...(canSeeOps
+          ? [{ label: 'operations', request: api.get('/operations'), apply: ({ data }) => setOperations(data.tasks || []) }]
+          : []),
+      ];
+      const results = await Promise.allSettled(requests.map(({ request }) => request));
+      if (sequence !== refreshSequence.current) return;
 
-      if (statusRes.data) {
-        setMineStatus(statusRes.data);
-        setZones(statusRes.data.zones || []);
-        setSensors(canSeeSensors ? statusRes.data.sensors || [] : []);
-        if (statusRes.data.simulator) setSimStatus(statusRes.data.simulator);
-      }
-      setWorkers(workersRes.data.workers || []);
-      setAlerts(alertsRes.data.alerts || []);
-      setOperations(opsRes.data.tasks || []);
+      const failedRequests = [];
+      results.forEach((result, index) => {
+        if (result.status === 'fulfilled') {
+          requests[index].apply(result.value);
+        } else {
+          failedRequests.push(requests[index].label);
+          console.error(`Failed to load ${requests[index].label}:`, result.reason);
+        }
+      });
+      setLoadError(
+        failedRequests.length
+          ? `Unable to load ${failedRequests.join(', ')}. Check the backend connection and retry.`
+          : ''
+      );
     } catch (err) {
-      console.error('Failed to load mine state:', err);
+      if (sequence === refreshSequence.current) {
+        console.error('Failed to load mine state:', err);
+        setLoadError('Unable to load mine data. Check the backend connection and retry.');
+      }
     } finally {
-      setLoading(false);
+      if (sequence === refreshSequence.current) setLoading(false);
     }
   }, [isAuthenticated, user, canSeeWorkers, canSeeAlerts, canSeeSensors, canSeeOps]);
 
   useEffect(() => {
     if (!isAuthenticated || !user) {
-      setMineStatus(null);
-      setSensors([]);
-      setZones([]);
-      setWorkers([]);
-      setAlerts([]);
-      setOperations([]);
+      refreshAll();
       return;
     }
 
@@ -169,11 +194,9 @@ export function MineProvider({ children }) {
     socket.on('operations:update', onOperationsUpdate);
 
     const interval = setInterval(() => {
-      api.get('/mine/status').then((res) => setMineStatus(res.data)).catch(() => {});
-      if (canSeeAlerts) {
-        api.get('/alerts?limit=50').then((res) => setAlerts(res.data.alerts || [])).catch(() => {});
-      }
-    }, 6000);
+      if (socket.connected) return; // Socket.IO is delivering live deltas; avoid redundant HTTP polling
+      refreshAll();
+    }, 15000);
 
     return () => {
       clearInterval(interval);
@@ -206,6 +229,7 @@ export function MineProvider({ children }) {
         simStatus,
         socketConnected,
         loading,
+        loadError,
         refreshAll,
       }}
     >

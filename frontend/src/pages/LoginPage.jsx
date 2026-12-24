@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, ChevronDown, ChevronUp, Eye, EyeOff, Lock, Mail, Shield } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { DURATION, EASE, tapScale } from '../utils/motion';
 
 const TEST_ACCOUNTS = [
   { role: 'Super Admin', email: 'superadmin@minetwin.local' },
@@ -39,9 +41,19 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-[#F4F4F5] text-[#09090B] flex flex-col items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-[400px] space-y-5">
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: DURATION.slow, ease: EASE.standard }}
+        className="w-full max-w-[400px] space-y-5"
+      >
         {/* Clean Brand Header */}
-        <div className="flex flex-col items-center text-center space-y-2">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.94 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: DURATION.normal, ease: EASE.standard }}
+          className="flex flex-col items-center text-center space-y-2"
+        >
           <div className="h-11 w-11 rounded-xl bg-[#09090B] text-white flex items-center justify-center shadow-sm">
             <Shield className="h-5 w-5" />
           </div>
@@ -49,7 +61,7 @@ export default function LoginPage() {
             <h1 className="text-lg font-semibold tracking-tight text-[#09090B]">Smart Mine Operations</h1>
             <p className="text-xs text-[#71717A]">Safety Telemetry &amp; 3D Mine Monitoring</p>
           </div>
-        </div>
+        </motion.div>
 
         {/* Sign-In Card */}
         <div className="mono-card p-6 sm:p-7 space-y-5">
@@ -60,12 +72,20 @@ export default function LoginPage() {
             </p>
           </div>
 
-          {error && (
-            <div className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] text-xs flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
+          <AnimatePresence>
+            {error && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: DURATION.fast, ease: EASE.standard }}
+                className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] text-xs flex items-start gap-2"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
@@ -106,13 +126,14 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <button
+            <motion.button
               type="submit"
+              whileTap={tapScale}
               disabled={submitting}
               className="mono-btn-primary w-full py-2.5 text-sm disabled:opacity-60"
             >
               {submitting ? 'Signing in...' : 'Sign in'}
-            </button>
+            </motion.button>
           </form>
 
           {/* Understated Collapsible Evaluation Credentials */}
@@ -126,40 +147,51 @@ export default function LoginPage() {
               {showAccounts ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             </button>
 
-            {showAccounts && (
-              <div className="mt-2.5 space-y-1">
-                {TEST_ACCOUNTS.map((acc) => {
-                  const selected = email === acc.email;
-                  return (
-                    <button
-                      key={acc.email}
-                      type="button"
-                      onClick={() => {
-                        setEmail(acc.email);
-                        setPassword('MineTwin@2026');
-                      }}
-                      className={`w-full px-3 py-1.5 rounded-lg text-left text-xs flex items-center justify-between transition-colors ${
-                        selected
-                          ? 'bg-[#18181B] text-white'
-                          : 'bg-[#FAFAFA] hover:bg-[#F4F4F5] text-[#09090B] border border-[#E4E4E7]'
-                      }`}
-                    >
-                      <span className="font-medium">{acc.role}</span>
-                      <span className={`font-mono text-[11px] ${selected ? 'text-[#D4D4D8]' : 'text-[#71717A]'}`}>
-                        {acc.email}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {showAccounts && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: DURATION.normal, ease: EASE.standard }}
+                  className="overflow-hidden"
+                >
+                  <div className="mt-2.5 space-y-1">
+                    {TEST_ACCOUNTS.map((acc) => {
+                      const selected = email === acc.email;
+                      return (
+                        <motion.button
+                          key={acc.email}
+                          type="button"
+                          whileTap={tapScale}
+                          onClick={() => {
+                            setEmail(acc.email);
+                            setPassword('MineTwin@2026');
+                          }}
+                          className={`w-full px-3 py-1.5 rounded-lg text-left text-xs flex items-center justify-between transition-colors ${
+                            selected
+                              ? 'bg-[#18181B] text-white'
+                              : 'bg-[#FAFAFA] hover:bg-[#F4F4F5] text-[#09090B] border border-[#E4E4E7]'
+                          }`}
+                        >
+                          <span className="font-medium">{acc.role}</span>
+                          <span className={`font-mono text-[11px] ${selected ? 'text-[#D4D4D8]' : 'text-[#71717A]'}`}>
+                            {acc.email}
+                          </span>
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
 
         <p className="text-center text-[11px] text-[#71717A]">
           Smart Coal Mine Safety &amp; Digital Twin Monitoring System
         </p>
-      </div>
+      </motion.div>
     </div>
   );
 }

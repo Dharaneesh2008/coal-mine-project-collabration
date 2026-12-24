@@ -4,6 +4,7 @@ const MineZone = require('../models/MineZone');
 const RfidEvent = require('../models/RfidEvent');
 const Alert = require('../models/Alert');
 const OperationalTask = require('../models/OperationalTask');
+const Sensor = require('../models/Sensor');
 const {
   authenticateJWT,
   authorizePermission,
@@ -24,6 +25,34 @@ const ZONE_DEFAULT_COORDS = {
   'ZONE-E': { label: 'Deep Drift Gate CP-E1', x: -1.4, y: 0, z: 60 },
 };
 
+const ZONE_EVACUATION_ROUTES = {
+  'ZONE-A': {
+    primaryExit: 'Surface Portal Main Haulage Drift',
+    musterPoint: 'Surface Safety Yard Assembly Point',
+    travelTimeMin: 3,
+  },
+  'ZONE-B': {
+    primaryExit: 'East Extraction Drift -> Main Portal',
+    musterPoint: 'East Hoist Shaft Collar / Surface Yard',
+    travelTimeMin: 6,
+  },
+  'ZONE-C': {
+    primaryExit: 'West Airway Drift -> Surface Portal',
+    musterPoint: 'Washery Yard Emergency Muster Pad',
+    travelTimeMin: 5,
+  },
+  'ZONE-D': {
+    primaryExit: 'Substation Haulage Drift -> Deep Refuge / Portal',
+    musterPoint: 'Fire-Safe Door / Refuge Chamber E',
+    travelTimeMin: 6,
+  },
+  'ZONE-E': {
+    primaryExit: 'Deep Seam Refuge Chamber & East Hoist Shaft',
+    musterPoint: 'Pressurized Refuge Bay E (72h Oxygen Supply)',
+    travelTimeMin: 2,
+  },
+};
+
 async function syncZoneWorkerCounts() {
   const zones = await MineZone.find();
   for (const z of zones) {
@@ -42,7 +71,7 @@ async function findLinkedWorker(user) {
     const w = await Worker.findOne({ workerId: user.badgeId });
     if (w) return w;
   }
-  return Worker.findOne({ assignedZoneId: user.assignedZones?.[0] || 'ZONE-B' });
+  return null;
 }
 
 // GET /api/workers/me - personal Worker portal data ONLY (cannot see other workers)
@@ -54,7 +83,7 @@ router.get('/me', authenticateJWT, async (req, res, next) => {
     }
 
     const effectiveZoneId = worker.currentZoneId || worker.assignedZoneId;
-    const [zone, rfidHistory, personalAlerts, assignedTasks] = await Promise.all([
+    const [zone, rfidHistory, personalAlerts, assignedTasks, zoneSensors, sectorHeadcount] = await Promise.all([
       MineZone.findOne({ zoneId: effectiveZoneId }),
       RfidEvent.find({ workerId: worker.workerId }).sort({ timestamp: -1 }).limit(25),
       Alert.find({ zoneId: effectiveZoneId, status: { $in: ['ACTIVE', 'ACKNOWLEDGED'] } })
@@ -62,6 +91,10 @@ router.get('/me', authenticateJWT, async (req, res, next) => {
         .limit(10)
         .select('alertId severity title message zoneId status createdAt recommendedResponse'),
       OperationalTask.find({ zoneId: effectiveZoneId }).sort({ createdAt: -1 }).limit(15),
+      Sensor.find({ zoneId: effectiveZoneId })
+        .sort({ sensorId: 1 })
+        .select('sensorId name category latestValue unit status thresholds lastUpdated'),
+      Worker.countDocuments({ currentZoneId: effectiveZoneId, isInsideMine: true }),
     ]);
 
     res.json({
@@ -70,6 +103,9 @@ router.get('/me', authenticateJWT, async (req, res, next) => {
       rfidHistory,
       safetyNotifications: personalAlerts,
       assignedTasks,
+      zoneSensors,
+      sectorHeadcount,
+      evacuationRoute: ZONE_EVACUATION_ROUTES[effectiveZoneId] || ZONE_EVACUATION_ROUTES['ZONE-A'],
     });
   } catch (err) {
     next(err);
@@ -104,6 +140,8 @@ router.put('/me', authenticateJWT, async (req, res, next) => {
   }
 });
 
+const VALID_WORKER_STATUSES = ['INSIDE_MINE', 'OUTSIDE', 'ON_BREAK', 'EMERGENCY_EVAC'];
+
 // GET /api/workers - list workers (zone-scoped for Mine Supervisor; Worker role rejected with 403)
 router.get(
   '/',
@@ -112,7 +150,7 @@ router.get(
   async (req, res, next) => {
     try {
       const { zoneId, status, inside, search } = req.query;
-      if (status && !['ALL', 'INSIDE_MINE', 'OUTSIDE', 'OFFLINE', 'EMERGENCY'].includes(status)) {
+      if (status && status !== 'ALL' && !VALID_WORKER_STATUSES.includes(status)) {
         return res.status(400).json({ error: `Invalid worker status filter: ${status}` });
       }
       const scoped = applyWorkerZoneFilter(req, {}, zoneId);
@@ -149,6 +187,7 @@ router.get(
             lastCheckpoint: w.lastCheckpoint,
             lastCheckpointCoords: w.lastCheckpointCoords,
             lastScanTime: w.lastScanTime,
+            trainingRecords: w.trainingRecords,
           }))
         : docs;
 
@@ -247,6 +286,25 @@ router.put('/:id', authenticateJWT, authorizePermission('workers', 'edit'), asyn
     for (const k of allowed) {
       if (req.body[k] !== undefined) updates[k] = req.body[k];
     }
+    if (updates.name !== undefined) {
+      updates.name = String(updates.name).trim();
+      if (!updates.name) return res.status(400).json({ error: 'Worker name cannot be empty.' });
+    }
+    if (updates.designation !== undefined) {
+      updates.designation = String(updates.designation).trim();
+      if (!updates.designation) return res.status(400).json({ error: 'Worker designation cannot be empty.' });
+    }
+    if (updates.contactPhone !== undefined) {
+      updates.contactPhone = String(updates.contactPhone).trim();
+      if (!updates.contactPhone) return res.status(400).json({ error: 'Contact phone cannot be empty.' });
+    }
+    if (updates.rfidUid !== undefined) {
+      updates.rfidUid = String(updates.rfidUid).toUpperCase().trim();
+      if (!updates.rfidUid) return res.status(400).json({ error: 'RFID UID cannot be empty.' });
+    }
+    if (updates.emergencyContact !== undefined) {
+      updates.emergencyContact = String(updates.emergencyContact).trim();
+    }
     if (updates.assignedZoneId !== undefined) {
       const normalizedZoneId = String(updates.assignedZoneId).toUpperCase().trim();
       const zoneExists = await MineZone.exists({ zoneId: normalizedZoneId });
@@ -259,13 +317,15 @@ router.put('/:id', authenticateJWT, authorizePermission('workers', 'edit'), asyn
       updates.assignedZoneId = normalizedZoneId;
     }
     if (updates.status !== undefined) {
-      if (!['INSIDE_MINE', 'OUTSIDE', 'OFFLINE', 'EMERGENCY'].includes(updates.status)) {
+      const normalizedStatus = String(updates.status).toUpperCase().trim();
+      if (!VALID_WORKER_STATUSES.includes(normalizedStatus)) {
         return res.status(400).json({ error: `Invalid worker status: ${updates.status}.` });
       }
-      updates.isInsideMine = updates.status === 'INSIDE_MINE';
-      if (updates.status === 'OUTSIDE') {
+      updates.status = normalizedStatus;
+      updates.isInsideMine = normalizedStatus === 'INSIDE_MINE' || normalizedStatus === 'EMERGENCY_EVAC';
+      if (normalizedStatus === 'OUTSIDE' || normalizedStatus === 'ON_BREAK') {
         updates.currentZoneId = null;
-      } else if (updates.status === 'INSIDE_MINE' && !existing.currentZoneId) {
+      } else if (!existing.currentZoneId) {
         updates.currentZoneId = updates.assignedZoneId || existing.assignedZoneId;
       }
     }
@@ -284,6 +344,9 @@ router.put('/:id', authenticateJWT, authorizePermission('workers', 'edit'), asyn
     emitEvent('worker:update', worker);
     res.json({ worker });
   } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({ error: 'Worker ID or RFID UID already exists.' });
+    }
     next(err);
   }
 });

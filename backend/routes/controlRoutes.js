@@ -291,7 +291,7 @@ router.post(
         {
           dataMode: 'HARDWARE',
           simulationRunning: false,
-          hardwareCommandLock: false,
+          hardwareCommandLock: true,
         },
         { new: true }
       );

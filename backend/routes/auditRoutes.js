@@ -16,8 +16,16 @@ router.get('/', authenticateJWT, authorizePermission('auditLogs', 'view'), async
 
     if (from || to) {
       filter.createdAt = {};
-      if (from) filter.createdAt.$gte = new Date(from);
-      if (to) filter.createdAt.$lte = new Date(to);
+      if (from) {
+        const fromDate = new Date(from);
+        if (Number.isNaN(fromDate.getTime())) return res.status(400).json({ error: 'Invalid "from" date filter.' });
+        filter.createdAt.$gte = fromDate;
+      }
+      if (to) {
+        const toDate = new Date(to);
+        if (Number.isNaN(toDate.getTime())) return res.status(400).json({ error: 'Invalid "to" date filter.' });
+        filter.createdAt.$lte = toDate;
+      }
     }
 
     if (search) {

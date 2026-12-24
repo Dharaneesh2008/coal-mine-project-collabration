@@ -1,34 +1,39 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { MineProvider } from './contexts/MineContext';
 import DashboardLayout from './layouts/DashboardLayout';
 import LoginPage from './pages/LoginPage';
-import SuperAdminDashboardPage from './pages/SuperAdminDashboardPage';
-import OverviewPage from './pages/OverviewPage';
-import DigitalTwinPage from './pages/DigitalTwinPage';
-import ZonesPage from './pages/ZonesPage';
-import UsersPage from './pages/UsersPage';
-import RolesPage from './pages/RolesPage';
-import AuditLogsPage from './pages/AuditLogsPage';
-import SensorsPage from './pages/SensorsPage';
-import WorkersPage from './pages/WorkersPage';
-import EquipmentPage from './pages/EquipmentPage';
-import AlertsPage from './pages/AlertsPage';
-import AnalyticsPage from './pages/AnalyticsPage';
-import HistoryPage from './pages/HistoryPage';
-import ReportsPage from './pages/ReportsPage';
-import SettingsPage from './pages/SettingsPage';
-import HardwarePage from './pages/HardwarePage';
-import SensorSimulatorPage from './pages/SensorSimulatorPage';
-import MineAdminModulePage from './pages/MineAdminModulePage';
-import SafetyOfficerModulePage from './pages/SafetyOfficerModulePage';
-import MineSupervisorModulePage from './pages/MineSupervisorModulePage';
-import WorkerPortalPage from './pages/WorkerPortalPage';
-import IotEngineerDashboardPage from './pages/IotEngineerDashboardPage';
-import ShiftRfidLogPage from './pages/ShiftRfidLogPage';
 import AccessDeniedPage from './pages/AccessDeniedPage';
+import ErrorBoundary from './components/ErrorBoundary';
+import { LoadingScreen } from './components/LoadingScreen';
 import { hasAnyPerm, hasPerm, isSuperAdminUser, isWorkerRole, ROLES } from './utils/roleConfig';
+
+// Route-level code splitting so heavy modules (3D Twin, Analytics, Admin) never slow down initial load
+const SuperAdminDashboardPage = lazy(() => import('./pages/SuperAdminDashboardPage'));
+const OverviewPage = lazy(() => import('./pages/OverviewPage'));
+const DigitalTwinPage = lazy(() => import('./pages/DigitalTwinPage'));
+const ZonesPage = lazy(() => import('./pages/ZonesPage'));
+const UsersPage = lazy(() => import('./pages/UsersPage'));
+const RolesPage = lazy(() => import('./pages/RolesPage'));
+const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage'));
+const SensorsPage = lazy(() => import('./pages/SensorsPage'));
+const WorkersPage = lazy(() => import('./pages/WorkersPage'));
+const EquipmentPage = lazy(() => import('./pages/EquipmentPage'));
+const AlertsPage = lazy(() => import('./pages/AlertsPage'));
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
+const HistoryPage = lazy(() => import('./pages/HistoryPage'));
+const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const HardwarePage = lazy(() => import('./pages/HardwarePage'));
+const SensorSimulatorPage = lazy(() => import('./pages/SensorSimulatorPage'));
+const MineAdminModulePage = lazy(() => import('./pages/MineAdminModulePage'));
+const SafetyOfficerModulePage = lazy(() => import('./pages/SafetyOfficerModulePage'));
+const MineSupervisorModulePage = lazy(() => import('./pages/MineSupervisorModulePage'));
+const WorkerPortalPage = lazy(() => import('./pages/WorkerPortalPage'));
+const IotEngineerDashboardPage = lazy(() => import('./pages/IotEngineerDashboardPage'));
+const ShiftRfidLogPage = lazy(() => import('./pages/ShiftRfidLogPage'));
 
 function RoleHomePage() {
   const { user } = useAuth();
@@ -46,11 +51,7 @@ function RoleHomePage() {
 function ProtectedRoute({ children }) {
   const { isAuthenticated, loading } = useAuth();
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#F4F4F5] flex items-center justify-center text-[#09090B] text-sm font-medium">
-        Loading SMART MINE Digital Twin Monitor...
-      </div>
-    );
+    return <LoadingScreen title="SMART MINE" subtitle="Authenticating session & loading workspace..." />;
   }
   return isAuthenticated ? children : <Navigate to="/login" replace />;
 }
@@ -85,7 +86,7 @@ function PermissionRoute({ moduleKey, action = 'view', anyOf = null, allowWorker
 
 function SimulatorAccessGuard({ children }) {
   const { isAuthenticated, user, loading } = useAuth();
-  if (loading) return null;
+  if (loading) return <LoadingScreen title="SENSOR SIMULATOR" subtitle="Checking access permissions..." />;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   if (!hasPerm(user, 'settings', 'manage')) {
     return (
@@ -99,9 +100,12 @@ function SimulatorAccessGuard({ children }) {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <ErrorBoundary>
+    <MotionConfig reducedMotion="user">
+      <BrowserRouter>
       <AuthProvider>
         <MineProvider>
+          <Suspense fallback={<LoadingScreen title="SMART MINE" subtitle="Loading module..." />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route
@@ -295,8 +299,11 @@ export default function App() {
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </MineProvider>
       </AuthProvider>
-    </BrowserRouter>
+      </BrowserRouter>
+    </MotionConfig>
+    </ErrorBoundary>
   );
 }

@@ -159,7 +159,7 @@ export default function HardwarePage() {
 
   useEffect(() => {
     loadDevices();
-  }, [sensors]);
+  }, [mineStatus?.dataMode]);
 
   const isHardwareMode = mineStatus?.dataMode === 'HARDWARE';
   const onlineSensors = sensors.filter((s) => s.connectionStatus === 'ONLINE' && s.deviceId !== 'AWAITING-WOKWI');

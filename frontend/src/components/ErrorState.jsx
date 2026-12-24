@@ -1,9 +1,16 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import { AlertCircle, RefreshCw } from 'lucide-react';
+import { DURATION, EASE, tapScale } from '../utils/motion';
 
 export default function ErrorState({ title = 'Telemetry Error', message, onRetry }) {
   return (
-    <div className="mono-card p-5 border-[#FECACA] bg-[#FEF2F2] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <motion.div
+      initial={{ opacity: 0, x: -6 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ duration: DURATION.normal, ease: EASE.standard }}
+      className="mono-card p-5 border-[#FECACA] bg-[#FEF2F2] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+    >
       <div className="flex items-start gap-3">
         <AlertCircle className="h-5 w-5 text-[#DC2626] shrink-0 mt-0.5" />
         <div>
@@ -12,10 +19,10 @@ export default function ErrorState({ title = 'Telemetry Error', message, onRetry
         </div>
       </div>
       {onRetry && (
-        <button onClick={onRetry} className="mono-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 shrink-0">
+        <motion.button whileTap={tapScale} onClick={onRetry} className="mono-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 shrink-0">
           <RefreshCw className="h-3.5 w-3.5" /> Retry
-        </button>
+        </motion.button>
       )}
-    </div>
+    </motion.div>
   );
 }

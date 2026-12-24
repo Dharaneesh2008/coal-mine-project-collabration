@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Bell, ChevronRight, ExternalLink, LogOut, MapPin, Menu, Moon, Search, Settings, ShieldCheck, Sun } from 'lucide-react';
 import NotificationPanel from './NotificationPanel';
+import { dropdownPanel, DURATION, EASE, tapScale } from '../utils/motion';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { openExternalSimulator } from '../utils/externalSimulator';
@@ -204,35 +206,43 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
             Ctrl K
           </kbd>
 
-          {searchOpen && globalQuery.trim() && (
-            <div className="absolute left-0 right-0 top-11 rounded-xl bg-white border border-[#E4E4E7] shadow-xl overflow-hidden z-50 divide-y divide-[#E4E4E7]">
-              {searchResults.length === 0 ? (
-                <div className="px-4 py-4 text-xs text-[#71717A] text-center">
-                  No authorized records match &ldquo;{globalQuery}&rdquo;
-                </div>
-              ) : (
-                searchResults.map((item, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => {
-                      navigate(item.to);
-                      setSearchOpen(false);
-                      setGlobalQuery('');
-                    }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-[#F4F4F5] flex items-center justify-between gap-3 transition-colors"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-[13px] font-medium text-[#09090B] truncate">{item.label}</div>
-                      <div className="text-xs text-[#71717A] truncate">{item.sub}</div>
-                    </div>
-                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#F4F4F5] border border-[#E4E4E7] text-[#18181B] shrink-0">
-                      {item.type}
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
-          )}
+          <AnimatePresence>
+            {searchOpen && globalQuery.trim() && (
+              <motion.div
+                variants={dropdownPanel}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="absolute left-0 right-0 top-11 rounded-xl bg-white border border-[#E4E4E7] shadow-xl overflow-hidden z-50 divide-y divide-[#E4E4E7]"
+              >
+                {searchResults.length === 0 ? (
+                  <div className="px-4 py-4 text-xs text-[#71717A] text-center">
+                    No authorized records match &ldquo;{globalQuery}&rdquo;
+                  </div>
+                ) : (
+                  searchResults.map((item, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => {
+                        navigate(item.to);
+                        setSearchOpen(false);
+                        setGlobalQuery('');
+                      }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-[#F4F4F5] flex items-center justify-between gap-3 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-medium text-[#09090B] truncate">{item.label}</div>
+                        <div className="text-xs text-[#71717A] truncate">{item.sub}</div>
+                      </div>
+                      <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#F4F4F5] border border-[#E4E4E7] text-[#18181B] shrink-0">
+                        {item.type}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       ) : (
         <div className="hidden md:flex items-center gap-2 text-xs text-[#52525B] bg-[#FAFAFA] px-3 py-1.5 rounded-lg border border-[#E4E4E7]">
@@ -303,15 +313,27 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
           </div>
         )}
 
-        <button
+        <motion.button
           type="button"
+          whileTap={tapScale}
           onClick={toggleTheme}
           title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Control-Room Mode'}
           aria-label="Toggle color theme"
-          className="p-2 rounded-lg bg-[#FAFAFA] hover:bg-[#F4F4F5] border border-[#E4E4E7] text-[#09090B] transition-colors"
+          className="p-2 rounded-lg bg-[#FAFAFA] hover:bg-[#F4F4F5] border border-[#E4E4E7] text-[#09090B] transition-colors overflow-hidden"
         >
-          {theme === 'dark' ? <Sun className="h-4 w-4 text-[#D97706]" /> : <Moon className="h-4 w-4" />}
-        </button>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={theme}
+              initial={{ opacity: 0, rotate: -45, scale: 0.7 }}
+              animate={{ opacity: 1, rotate: 0, scale: 1 }}
+              exit={{ opacity: 0, rotate: 45, scale: 0.7 }}
+              transition={{ duration: DURATION.fast, ease: EASE.standard }}
+              className="flex items-center justify-center"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4 text-[#D97706]" /> : <Moon className="h-4 w-4" />}
+            </motion.span>
+          </AnimatePresence>
+        </motion.button>
 
         <div ref={profileRef} className="relative">
           <button
@@ -327,51 +349,59 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
             </div>
           </button>
 
-          {profileOpen && (
-            <div className="absolute right-0 top-12 w-64 rounded-xl bg-white border border-[#E4E4E7] shadow-xl overflow-hidden z-50">
-              <div className="px-4 py-3 border-b border-[#E4E4E7] bg-[#FAFAFA]">
-                <div className="text-sm font-semibold text-[#09090B] truncate">{user?.name}</div>
-                <div className="text-xs text-[#71717A] truncate">{user?.email}</div>
-                <div className="mt-1.5 inline-flex items-center px-2 py-0.5 rounded bg-[#18181B] text-white text-[10px] font-mono font-semibold">
-                  {user?.role}
+          <AnimatePresence>
+            {profileOpen && (
+              <motion.div
+                variants={dropdownPanel}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="absolute right-0 top-12 w-64 rounded-xl bg-white border border-[#E4E4E7] shadow-xl overflow-hidden z-50"
+              >
+                <div className="px-4 py-3 border-b border-[#E4E4E7] bg-[#FAFAFA]">
+                  <div className="text-sm font-semibold text-[#09090B] truncate">{user?.name}</div>
+                  <div className="text-xs text-[#71717A] truncate">{user?.email}</div>
+                  <div className="mt-1.5 inline-flex items-center px-2 py-0.5 rounded bg-[#18181B] text-white text-[10px] font-mono font-semibold">
+                    {user?.role}
+                  </div>
                 </div>
-              </div>
-              <div className="p-2 space-y-1 text-xs">
-                <div className="px-2.5 py-1.5 rounded-md bg-[#FAFAFA] border border-[#E4E4E7] text-[11px] text-[#52525B] flex items-center gap-1.5">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[#09090B] shrink-0" />
-                  <span className="truncate">Zones: {allowedZonesText || 'ALL'}</span>
+                <div className="p-2 space-y-1 text-xs">
+                  <div className="px-2.5 py-1.5 rounded-md bg-[#FAFAFA] border border-[#E4E4E7] text-[11px] text-[#52525B] flex items-center gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#09090B] shrink-0" />
+                    <span className="truncate">Zones: {allowedZonesText || 'ALL'}</span>
+                  </div>
+                  {canOpenSettings && (
+                    <button
+                      onClick={() => {
+                        setProfileOpen(false);
+                        navigate('/settings');
+                      }}
+                      className="w-full px-3 py-2 rounded-md text-left text-[#09090B] hover:bg-[#F4F4F5] flex items-center gap-2 transition-colors"
+                    >
+                      <Settings className="h-3.5 w-3.5 text-[#71717A]" /> System Settings
+                    </button>
+                  )}
+                  {isSuper && (
+                    <button
+                      onClick={() => {
+                        setProfileOpen(false);
+                        navigate('/roles');
+                      }}
+                      className="w-full px-3 py-2 rounded-md text-left text-[#09090B] hover:bg-[#F4F4F5] flex items-center gap-2 transition-colors"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 text-[#71717A]" /> Roles &amp; Permissions
+                    </button>
+                  )}
+                  <button
+                    onClick={onLogout}
+                    className="w-full px-3 py-2 rounded-md text-left text-[#DC2626] hover:bg-[#FEF2F2] flex items-center gap-2 transition-colors"
+                  >
+                    <LogOut className="h-3.5 w-3.5" /> Sign Out
+                  </button>
                 </div>
-                {canOpenSettings && (
-                  <button
-                    onClick={() => {
-                      setProfileOpen(false);
-                      navigate('/settings');
-                    }}
-                    className="w-full px-3 py-2 rounded-md text-left text-[#09090B] hover:bg-[#F4F4F5] flex items-center gap-2"
-                  >
-                    <Settings className="h-3.5 w-3.5 text-[#71717A]" /> System Settings
-                  </button>
-                )}
-                {isSuper && (
-                  <button
-                    onClick={() => {
-                      setProfileOpen(false);
-                      navigate('/roles');
-                    }}
-                    className="w-full px-3 py-2 rounded-md text-left text-[#09090B] hover:bg-[#F4F4F5] flex items-center gap-2"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5 text-[#71717A]" /> Roles &amp; Permissions
-                  </button>
-                )}
-                <button
-                  onClick={onLogout}
-                  className="w-full px-3 py-2 rounded-md text-left text-[#DC2626] hover:bg-[#FEF2F2] flex items-center gap-2"
-                >
-                  <LogOut className="h-3.5 w-3.5" /> Sign Out
-                </button>
-              </div>
-            </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
     </header>

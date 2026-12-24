@@ -1,6 +1,7 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle } from 'lucide-react';
+import { modalOverlay, modalPanel, tapScale } from '../utils/motion';
 
 export default function ConfirmDialog({
   open,
@@ -22,17 +23,18 @@ export default function ConfirmDialog({
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            variants={modalOverlay}
+            initial="initial"
+            animate="animate"
+            exit="exit"
             onClick={onCancel}
             className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
           />
           <motion.div
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.96 }}
-            transition={{ duration: 0.14 }}
+            variants={modalPanel}
+            initial="initial"
+            animate="animate"
+            exit="exit"
             className="relative z-10 w-full max-w-md mono-card p-6 shadow-2xl"
           >
             <div className="flex items-start gap-3">
@@ -51,18 +53,19 @@ export default function ConfirmDialog({
               </div>
             </div>
             <div className="flex justify-end gap-2 mt-5 pt-3 border-t border-[#E4E4E7]">
-              <button type="button" onClick={onCancel} className="mono-btn-secondary px-4 py-2 text-xs">
+              <motion.button type="button" whileTap={tapScale} onClick={onCancel} className="mono-btn-secondary px-4 py-2 text-xs">
                 {cancelLabel}
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 type="button"
+                whileTap={tapScale}
                 onClick={onConfirm}
                 className={`px-4 py-2 rounded-lg text-xs font-semibold text-white transition-colors ${
                   isDanger ? 'bg-[#DC2626] hover:bg-[#B91C1C]' : 'bg-[#18181B] hover:bg-[#27272A]'
                 }`}
               >
                 {label}
-              </button>
+              </motion.button>
             </div>
           </motion.div>
         </div>

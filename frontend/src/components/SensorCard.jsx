@@ -1,5 +1,8 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import StatusBadge from './StatusBadge';
+import AnimatedNumber from './AnimatedNumber';
+import { DURATION, EASE, hoverLift, tapScale } from '../utils/motion';
 
 export default function SensorCard({ sensor, selected = false, onClick }) {
   if (!sensor) return null;
@@ -29,13 +32,16 @@ export default function SensorCard({ sensor, selected = false, onClick }) {
       : 'bg-[#16A34A]';
 
   return (
-    <div
+    <motion.div
+      whileHover={isAwaiting ? undefined : hoverLift}
+      whileTap={onClick ? tapScale : undefined}
+      transition={{ duration: DURATION.fast, ease: EASE.standard }}
       onClick={onClick}
-      className={`mono-card p-5 cursor-pointer transition-all duration-150 space-y-3.5 relative overflow-hidden ${
+      className={`mono-card p-5 cursor-pointer transition-colors duration-150 space-y-3.5 relative overflow-hidden ${
         selected
           ? 'border-[#09090B] ring-2 ring-[#09090B]/15 bg-[#FAFAFA]'
-          : 'hover:-translate-y-0.5 hover:border-[#A1A1AA] hover:shadow-md'
-      }`}
+          : 'hover:border-[#A1A1AA] hover:shadow-md'
+      } ${isAwaiting ? 'opacity-85' : ''}`}
     >
       <div className={`absolute left-0 top-0 bottom-0 w-1 ${leftStrip}`} />
 
@@ -62,7 +68,7 @@ export default function SensorCard({ sensor, selected = false, onClick }) {
               <span className="text-[#71717A]">--</span>
             ) : (
               <>
-                {sensor.latestValue}{' '}
+                <AnimatedNumber value={sensor.latestValue} frozen={isAwaiting} />{' '}
                 <span className="text-xs font-medium text-[#71717A]">{sensor.unit}</span>
               </>
             )}
@@ -98,6 +104,6 @@ export default function SensorCard({ sensor, selected = false, onClick }) {
           {isAwaiting ? 'AWAITING INPUT' : isHardware ? 'WOKWI / HW' : 'SIMULATED'}
         </span>
       </div>
-    </div>
+    </motion.div>
   );
 }

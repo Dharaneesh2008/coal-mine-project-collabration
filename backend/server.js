@@ -9,6 +9,7 @@ const { connectDatabase, getDatabaseMode } = require('./config/db');
 const { seedDatabaseIfEmpty, ensureDigitalTwinSync } = require('./config/seed');
 const { initSocket } = require('./sockets/socketManager');
 const { initSimulator } = require('./simulator/sensorSimulator');
+const { startHeartbeatWatchdog } = require('./services/hazardEngine');
 
 const authRoutes = require('./routes/authRoutes');
 const sensorRoutes = require('./routes/sensorRoutes');
@@ -106,6 +107,7 @@ async function startServer() {
     await ensureDigitalTwinSync();
     initSocket(server);
     await initSimulator();
+    startHeartbeatWatchdog();
 
     server.listen(PORT, () => {
       console.log(`[Server] Mine Twin Backend running on http://localhost:${PORT}`);
