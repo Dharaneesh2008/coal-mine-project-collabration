@@ -18,6 +18,7 @@ import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import StatusBadge from '../components/StatusBadge';
 import OperationsTaskPanel from '../components/OperationsTaskPanel';
+import { MetricGridSkeleton, TableSkeleton } from '../components/Skeletons';
 
 export default function MineAdminModulePage() {
   const { user } = useAuth();
@@ -25,7 +26,7 @@ export default function MineAdminModulePage() {
   const canDeleteHw = hasPerm(user, 'integrations', 'delete');
   const canManageFans = hasPerm(user, 'equipment', 'manage');
   const navigate = useNavigate();
-  const { zones, workers, operations, mineStatus, refreshAll } = useMine();
+  const { zones, workers, operations, mineStatus, initialLoading, refreshAll } = useMine();
   const [devices, setDevices] = useState([]);
   const [equipment, setEquipment] = useState({ fans: [], machinery: [] });
   const [quickDevice, setQuickDevice] = useState({ deviceId: '', name: '', zoneId: 'ZONE-A' });
@@ -119,6 +120,13 @@ export default function MineAdminModulePage() {
       )}
 
       {/* Role-Specific Administration KPIs (No gas telemetry, compliance, or user auth leakage) */}
+      {initialLoading && zones.length === 0 ? (
+        <div className="space-y-5">
+          <MetricGridSkeleton count={4} />
+          <TableSkeleton rows={5} cols={4} />
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           title="Workforce Registry"
@@ -291,6 +299,8 @@ export default function MineAdminModulePage() {
           })}
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

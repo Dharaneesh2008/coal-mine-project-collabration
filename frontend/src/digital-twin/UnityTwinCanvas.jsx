@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { motion } from 'framer-motion';
 import {
   Box,
   Compass,
@@ -9,11 +10,15 @@ import {
   Flame,
   Layers,
   Maximize2,
+  Pause,
+  Play,
   RotateCcw,
   ShieldCheck,
   Wind,
 } from 'lucide-react';
 import { unityBridge } from './unityBridge';
+import DigitalTwinLoadingOverlay from '../components/DigitalTwinLoadingOverlay';
+import { SPRING, tapScale } from '../utils/motion';
 import {
   createCautionStripeTexture,
   createCorrugatedMetalTexture,
@@ -123,6 +128,10 @@ export default function UnityTwinCanvas({
   const [useUnityWebGLView, setUseUnityWebGLView] = useState(false);
   const [cutawayOpen, setCutawayOpen] = useState(true);
   const [projectedPins, setProjectedPins] = useState([]);
+  const [autoTour, setAutoTour] = useState(false);
+  const [sceneLoading, setSceneLoading] = useState(!compactPreview);
+  const [loadProgress, setLoadProgress] = useState(12);
+  const [loadStageLabel, setLoadStageLabel] = useState('Initializing WebGL2 & ACES Filmic Renderer...');
 
   const zonesRef = useRef(zones);
   zonesRef.current = zones;
@@ -245,9 +254,39 @@ export default function UnityTwinCanvas({
     if (cap) cap.visible = !cutawayOpen;
   }, [cutawayOpen]);
 
+  // Cinematic 3D Auto-Tour: smoothly flies between mine sectors
+  useEffect(() => {
+    if (!autoTour || compactPreview) return undefined;
+    const tourOrder = ['overview', 'portal', 'seam', 'extraction', 'conveyor', 'deep', 'ventilation'];
+    const id = setInterval(() => {
+      const idx = tourOrder.indexOf(cameraPreset);
+      const next = tourOrder[(idx + 1) % tourOrder.length];
+      onCameraPresetChange?.(next);
+    }, 4200);
+    return () => clearInterval(id);
+  }, [autoTour, compactPreview, cameraPreset, onCameraPresetChange]);
+
   useEffect(() => {
     const mount = threeMountRef.current;
     if (!mount) return;
+
+    let cancelled = false;
+    let bootTimerIds = [];
+    const scheduleStage = (delay, pct, text) => {
+      const id = setTimeout(() => {
+        if (!cancelled) {
+          setLoadProgress((prev) => Math.max(prev, pct));
+          setLoadStageLabel(text);
+        }
+      }, delay);
+      bootTimerIds.push(id);
+    };
+
+    if (!compactPreview) {
+      setSceneLoading(true);
+      setLoadProgress(16);
+      setLoadStageLabel('Initializing WebGL2 & ACES Filmic Renderer...');
+    }
 
     const width = mount.clientWidth || 1000;
     const height = mount.clientHeight || (compactPreview ? 400 : 800);
@@ -783,6 +822,22 @@ export default function UnityTwinCanvas({
 
       renderer.render(scene, camera);
 
+      if (frameCount === 0 && !compactPreview) {
+        scheduleStage(120, 48, 'Generating PBR Rock & Geological Cutaway (180m×180m)...');
+        scheduleStage(280, 78, 'Assembling Subterranean Drift, Headframe & Conveyor...');
+        scheduleStage(440, 96, 'Synchronizing Live Sensors, Workers & Fans...');
+        const doneId = setTimeout(() => {
+          if (!cancelled) {
+            setLoadProgress(100);
+            setLoadStageLabel('3D Digital Twin Ready');
+          }
+        }, 560);
+        const hideId = setTimeout(() => {
+          if (!cancelled) setSceneLoading(false);
+        }, 760);
+        bootTimerIds.push(doneId, hideId);
+      }
+
       frameCount++;
       if (frameCount % 3 === 0 && mount) {
         const w = mount.clientWidth;
@@ -809,6 +864,8 @@ export default function UnityTwinCanvas({
     window.addEventListener('resize', handleResize);
 
     return () => {
+      cancelled = true;
+      bootTimerIds.forEach((id) => clearTimeout(id));
       resizeObs.disconnect();
       window.removeEventListener('resize', handleResize);
       if (s.animFrameId) cancelAnimationFrame(s.animFrameId);
@@ -967,26 +1024,54 @@ export default function UnityTwinCanvas({
 
   return (
     <div ref={containerRef} className="mono-card overflow-hidden flex flex-col bg-[#070D18]">
-      {/* Camera Presets & Subterranean Controls */}
+      {/* Camera Presets & Subterranean Controls (macOS Dock Style) */}
       <div className="px-3.5 py-2.5 bg-[#0F172A] text-[#F8FAFC] border-b border-[#1E293B] flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1">
-          {VIEW_MODES.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => onCameraPresetChange?.(id)}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 transition-colors ${
-                cameraPreset === id
-                  ? 'bg-[#2563EB] text-white shadow-sm'
-                  : 'bg-[#1E293B] text-[#94A3B8] hover:text-white hover:bg-[#334155]'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{label}</span>
-            </button>
-          ))}
+          {VIEW_MODES.map(({ id, label, icon: Icon }) => {
+            const active = cameraPreset === id;
+            return (
+              <motion.button
+                key={id}
+                whileHover={{ y: -1.5, scale: 1.03, transition: SPRING.dock }}
+                whileTap={tapScale}
+                onClick={() => onCameraPresetChange?.(id)}
+                className={`relative px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 transition-colors ${
+                  active ? 'text-white' : 'bg-[#1E293B] text-[#94A3B8] hover:text-white hover:bg-[#334155]'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId={compactPreview ? 'twinCamPresetCompact' : 'twinCamPreset'}
+                    transition={SPRING.macSnappy}
+                    className="absolute inset-0 rounded-lg bg-[#2563EB] shadow-sm"
+                    aria-hidden="true"
+                  />
+                )}
+                <Icon className="relative z-10 h-3.5 w-3.5" />
+                <span className="relative z-10">{label}</span>
+              </motion.button>
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-1.5">
+          {!compactPreview && (
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.04 }}
+              whileTap={tapScale}
+              onClick={() => setAutoTour((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border flex items-center gap-1.5 transition-colors ${
+                autoTour
+                  ? 'bg-[#2563EB] border-[#60A5FA]/60 text-white shadow-sm'
+                  : 'bg-[#1E293B] border-[#334155] text-[#CBD5E1] hover:text-white'
+              }`}
+              title="Toggle Cinematic 3D Camera Auto-Tour"
+            >
+              {autoTour ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+              <span>{autoTour ? 'Auto-Tour On' : 'Cinematic Tour'}</span>
+            </motion.button>
+          )}
           <button
             type="button"
             onClick={() => setCutawayOpen((v) => !v)}
@@ -1076,10 +1161,15 @@ export default function UnityTwinCanvas({
                   className={`pointer-events-auto absolute px-2 py-0.5 rounded-md text-[10px] font-mono whitespace-nowrap shadow-md flex items-center gap-1.5 transition-transform ${
                     isSel
                       ? 'bg-[#2563EB] text-white border border-white scale-110 z-20 font-semibold'
-                      : 'bg-[#0F172A]/90 text-[#F8FAFC] border border-[#334155] z-10'
+                      : 'bg-[#0F172A]/90 text-[#F8FAFC] border border-[#334155] z-10 hover:scale-105'
                   }`}
                 >
-                  <span className={`h-1.5 w-1.5 rounded-full ${dotCol}`} />
+                  <span className="relative flex h-2 w-2 items-center justify-center">
+                    {(sn.status === 'CRITICAL' || sn.status === 'WARNING') && (
+                      <span className={`absolute inset-0 rounded-full sm-ripple-ring ${dotCol}`} />
+                    )}
+                    <span className={`relative h-1.5 w-1.5 rounded-full ${dotCol}`} />
+                  </span>
                   <span>
                     {sn.sensorId.slice(-3)}: {isAwaiting ? '--' : `${sn.latestValue}${sn.unit}`}
                   </span>
@@ -1089,7 +1179,42 @@ export default function UnityTwinCanvas({
           </div>
         )}
 
-        <div className="absolute bottom-3 left-3 pointer-events-none text-[11px] font-mono text-[#CBD5E1] bg-[#0F172A]/85 px-2.5 py-1 rounded-md border border-[#334155]">
+        {/* Floating Frosted Glass Live Telemetry HUD Pill inside 3D Viewport */}
+        {!compactPreview && !sceneLoading && (
+          <motion.div
+            initial={{ opacity: 0, y: -10, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={SPRING.mac}
+            className="hidden sm:flex absolute top-3 left-3 z-20 items-center gap-3 px-3.5 py-2 rounded-xl mac-dock text-[11px] font-mono text-[#E2E8F0] pointer-events-none"
+          >
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#22C55E] sm-pulse-safe" />
+              <span className="text-white font-semibold">{autoTour ? 'AUTO-TOUR' : '3D LIVE'}</span>
+            </span>
+            <span className="text-white/20">|</span>
+            <span>Sensors: <strong className="text-white">{sensors.filter((s) => s.connectionStatus === 'ONLINE').length}/{sensors.length}</strong></span>
+            <span className="text-white/20">|</span>
+            <span>Crew: <strong className="text-white">{workers.filter((w) => w.isInsideMine).length}</strong></span>
+            <span className="text-white/20">|</span>
+            <span>Fans: <strong className="text-[#38BDF8]">{zones.filter((z) => z.ventilationActive).length}/{zones.length}</strong></span>
+          </motion.div>
+        )}
+
+        {/* Dedicated 3D Digital Twin Loading Screen */}
+        {!compactPreview && (
+          <DigitalTwinLoadingOverlay
+            visible={sceneLoading || unityState === 'loading'}
+            progress={unityState === 'loading' ? Math.max(loadProgress, 65) : loadProgress}
+            stageLabel={
+              unityState === 'loading'
+                ? 'Loading Unity WebGL Digital Twin binary...'
+                : loadStageLabel
+            }
+            rendererMode={unityState === 'loading' ? 'UNITY WEBGL ENGINE' : 'THREE.JS HDR PBR'}
+          />
+        )}
+
+        <div className="absolute bottom-3 left-3 pointer-events-none text-[11px] font-mono text-[#CBD5E1] bg-[#0F172A]/85 mac-glass px-2.5 py-1 rounded-md border border-[#334155]">
           Left-drag: Rotate • Right-drag: Pan • Scroll: Zoom • Click sensors, miners, fans, drills or silos
         </div>
       </div>

@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, ChevronDown, ChevronUp, Eye, EyeOff, Lock, Mail, Shield } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { DURATION, EASE, tapScale } from '../utils/motion';
+import { DURATION, EASE, SPRING, tapScale } from '../utils/motion';
+import AmbientMotionBackdrop from '../components/AmbientMotionBackdrop';
 
 const TEST_ACCOUNTS = [
   { role: 'Super Admin', email: 'superadmin@minetwin.local' },
@@ -40,31 +41,60 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F4F5] text-[#09090B] flex flex-col items-center justify-center p-4 sm:p-6">
+    <div className="min-h-screen mac-aurora-bg bg-[#F4F4F5] text-[#09090B] flex flex-col items-center justify-center p-4 sm:p-6">
+      <AmbientMotionBackdrop density={44} opacity={0.75} />
       <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: DURATION.slow, ease: EASE.standard }}
-        className="w-full max-w-[400px] space-y-5"
+        initial={{ opacity: 0, y: 20, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={SPRING.mac}
+        className="relative z-10 w-full max-w-[420px] space-y-5"
       >
         {/* Clean Brand Header */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.94 }}
+          initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: DURATION.normal, ease: EASE.standard }}
-          className="flex flex-col items-center text-center space-y-2"
+          transition={SPRING.macSnappy}
+          className="flex flex-col items-center text-center space-y-2.5"
         >
-          <div className="h-11 w-11 rounded-xl bg-[#09090B] text-white flex items-center justify-center shadow-sm">
-            <Shield className="h-5 w-5" />
-          </div>
+          <motion.div
+            animate={{ y: [0, -4, 0] }}
+            transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
+            whileHover={{ scale: 1.1, rotate: -4 }}
+            className="h-12 w-12 rounded-2xl bg-[#09090B] text-white flex items-center justify-center shadow-lg border border-white/15"
+          >
+            <Shield className="h-6 w-6" />
+          </motion.div>
           <div>
-            <h1 className="text-lg font-semibold tracking-tight text-[#09090B]">Smart Mine Operations</h1>
+            <h1 className="text-xl font-semibold tracking-tight text-[#09090B]">Smart Mine Operations</h1>
             <p className="text-xs text-[#71717A]">Safety Telemetry &amp; 3D Mine Monitoring</p>
+          </div>
+          <div className="flex items-center gap-2 pt-1">
+            {['7-Role RBAC', '3D WebGL Twin', 'Live Socket.IO'].map((tag, i) => (
+              <motion.span
+                key={tag}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.12 + i * 0.06, ...SPRING.macSnappy }}
+                className="px-2.5 py-0.5 rounded-full bg-white/80 border border-[#E4E4E7] text-[10px] font-mono text-[#52525B] shadow-xs"
+              >
+                {tag}
+              </motion.span>
+            ))}
           </div>
         </motion.div>
 
-        {/* Sign-In Card */}
-        <div className="mono-card p-6 sm:p-7 space-y-5">
+        {/* Sign-In Frosted Window */}
+        <div className="mono-card bg-white/85 mac-glass p-6 sm:p-7 space-y-5 shadow-2xl border-white/60">
+          <div className="flex items-center justify-between pb-3 border-b border-[#E4E4E7]/80">
+            <div className="flex items-center gap-1.5" aria-hidden="true">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#FF5F56]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#FFBD2E]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#27C93F]" />
+            </div>
+            <span className="text-[10px] font-mono uppercase tracking-widest text-[#71717A]">
+              RBAC Auth Portal
+            </span>
+          </div>
           <div>
             <h2 className="text-base font-semibold text-[#09090B]">Sign in to your account</h2>
             <p className="text-xs text-[#71717A] mt-0.5">
@@ -163,19 +193,28 @@ export default function LoginPage() {
                         <motion.button
                           key={acc.email}
                           type="button"
+                          whileHover={{ x: 2 }}
                           whileTap={tapScale}
                           onClick={() => {
                             setEmail(acc.email);
                             setPassword('MineTwin@2026');
                           }}
-                          className={`w-full px-3 py-1.5 rounded-lg text-left text-xs flex items-center justify-between transition-colors ${
+                          className={`relative w-full px-3 py-1.5 rounded-lg text-left text-xs flex items-center justify-between transition-colors ${
                             selected
-                              ? 'bg-[#18181B] text-white'
+                              ? 'text-white'
                               : 'bg-[#FAFAFA] hover:bg-[#F4F4F5] text-[#09090B] border border-[#E4E4E7]'
                           }`}
                         >
-                          <span className="font-medium">{acc.role}</span>
-                          <span className={`font-mono text-[11px] ${selected ? 'text-[#D4D4D8]' : 'text-[#71717A]'}`}>
+                          {selected && (
+                            <motion.span
+                              layoutId="loginAccountPill"
+                              transition={SPRING.macSnappy}
+                              className="absolute inset-0 rounded-lg bg-[#18181B]"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="relative z-10 font-medium">{acc.role}</span>
+                          <span className={`relative z-10 font-mono text-[11px] ${selected ? 'text-[#D4D4D8]' : 'text-[#71717A]'}`}>
                             {acc.email}
                           </span>
                         </motion.button>

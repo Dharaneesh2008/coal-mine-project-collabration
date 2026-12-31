@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
+import { hoverLift, staggerContainer, staggerItem } from '../utils/motion';
 import { Activity, BellRing, Cpu, Fan, Info, Plus, Trash2, Truck, Wrench, X } from 'lucide-react';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
@@ -11,15 +13,17 @@ import SearchBar from '../components/SearchBar';
 import DataTable from '../components/DataTable';
 import StatusBadge from '../components/StatusBadge';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { FilterBarSkeleton, MetricGridSkeleton, TableSkeleton } from '../components/Skeletons';
 
 export default function EquipmentPage() {
   const { user } = useAuth();
-  const { zones, refreshAll } = useMine();
+  const { zones, initialLoading, refreshAll } = useMine();
   const allowCreate = hasPerm(user, 'equipment', 'create');
   const allowDelete = hasPerm(user, 'equipment', 'delete');
   const allowManageFans = hasPerm(user, 'equipment', 'manage');
   const allowSiren = hasAnyPerm(user, [['equipment', 'approve'], ['alerts', 'approve']]);
   const [equipment, setEquipment] = useState({ fans: [], machinery: [], rfidCheckpoints: [] });
+  const [loadingEq, setLoadingEq] = useState(true);
   const [controlEvents, setControlEvents] = useState([]);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('ALL');
@@ -36,18 +40,20 @@ export default function EquipmentPage() {
   const [feedback, setFeedback] = useState('');
 
   const loadEquipment = () => {
-    api
-      .get('/digital-twin/equipment')
-      .then(({ data }) =>
-        setEquipment({
-          fans: data.fans || [],
-          machinery: data.machinery || [],
-          rfidCheckpoints: data.rfidCheckpoints || [],
-        })
-      )
-      .catch(() => {});
-
-    api.get('/controls?limit=20').then(({ data }) => setControlEvents(data.events || [])).catch(() => {});
+    setLoadingEq(true);
+    Promise.allSettled([
+      api
+        .get('/digital-twin/equipment')
+        .then(({ data }) =>
+          setEquipment({
+            fans: data.fans || [],
+            machinery: data.machinery || [],
+            rfidCheckpoints: data.rfidCheckpoints || [],
+          })
+        )
+        .catch(() => {}),
+      api.get('/controls?limit=20').then(({ data }) => setControlEvents(data.events || [])).catch(() => {}),
+    ]).finally(() => setLoadingEq(false));
   };
 
   useEffect(() => {
@@ -191,6 +197,14 @@ export default function EquipmentPage() {
         }
       />
 
+      {loadingEq && equipment.fans.length === 0 && initialLoading ? (
+        <div className="space-y-5">
+          <MetricGridSkeleton count={4} />
+          <FilterBarSkeleton controls={2} />
+          <TableSkeleton rows={6} cols={5} />
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard title="Ventilation Fans Online" value={`${fansOnline} / ${equipment.fans.length}`} subtitle="Zone exhaust systems" icon={Fan} tone="cyan" />
         <MetricCard title="Mining Machinery Active" value={`${activeMachinery} / ${equipment.machinery.length}`} subtitle="Conveyors, miners & haulers" icon={Truck} tone="info" />
@@ -220,9 +234,19 @@ export default function EquipmentPage() {
         <h2 className="text-sm font-semibold text-[#0F172A] mb-3">
           {allowSiren ? 'Zone Exhaust Fan & Alarm Siren Controls' : 'Zone Exhaust Fan Power Controls'}
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
+        <motion.div
+          variants={staggerContainer}
+          initial="hidden"
+          animate="visible"
+          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3"
+        >
           {zones.map((z) => (
-            <div key={z.zoneId} className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-3">
+            <motion.div
+              key={z.zoneId}
+              variants={staggerItem}
+              whileHover={hoverLift}
+              className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-3"
+            >
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[11px] font-mono text-[#2563EB] font-semibold">{z.zoneId}</div>
@@ -271,9 +295,9 @@ export default function EquipmentPage() {
                   </button>
                 )
               )}
-            </div>
+            </motion.div>
           ))}
-        </div>
+        </motion.div>
       </div>
 
       <FilterBar>
@@ -299,7 +323,11 @@ export default function EquipmentPage() {
         </select>
       </FilterBar>
 
-      <DataTable columns={columns} data={allEquipment} keyField="equipmentId" />
+      {loadingEq && allEquipment.length === 0 ? (
+        <TableSkeleton rows={6} cols={5} />
+      ) : (
+        <DataTable columns={columns} data={allEquipment} keyField="equipmentId" />
+      )}
 
       <div className="mono-card p-5">
         <h2 className="text-sm font-semibold text-[#0F172A] mb-3 flex items-center gap-2">
@@ -321,6 +349,8 @@ export default function EquipmentPage() {
           ))}
         </div>
       </div>
+      </>
+      )}
 
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45">

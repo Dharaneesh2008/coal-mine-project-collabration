@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import EmptyState from './EmptyState';
-import { DURATION, EASE } from '../utils/motion';
+import { EASE, SPRING } from '../utils/motion';
 
 export default function DataTable({
   columns = [],
@@ -17,7 +17,12 @@ export default function DataTable({
   }
 
   return (
-    <div className="mono-card overflow-hidden">
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={SPRING.macSoft}
+      className="mono-card overflow-hidden"
+    >
       <div className="overflow-x-auto">
         <table className="w-full text-left text-[13px] border-collapse">
           <thead className="bg-[#FAFAFA] text-[#52525B] border-b border-[#E4E4E7]">
@@ -41,9 +46,13 @@ export default function DataTable({
               return (
                 <motion.tr
                   key={rowKey}
-                  initial={false}
-                  animate={{ opacity: 1 }}
-                  transition={{ duration: DURATION.fast, ease: EASE.standard }}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: 0.2,
+                    delay: Math.min(idx * 0.018, 0.22),
+                    ease: EASE.mac,
+                  }}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   className={`transition-colors duration-150 ${
                     onRowClick ? 'cursor-pointer hover:bg-[#FAFAFA]' : 'hover:bg-[#FAFAFA]/70'
@@ -65,6 +74,6 @@ export default function DataTable({
           </tbody>
         </table>
       </div>
-    </div>
+    </motion.div>
   );
 }

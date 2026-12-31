@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, ChevronRight, ExternalLink, LogOut, MapPin, Menu, Moon, Search, Settings, ShieldCheck, Sun } from 'lucide-react';
+import { Bell, ChevronRight, ExternalLink, Flame, LogOut, MapPin, Menu, Moon, Search, Settings, ShieldCheck, Sun, Users } from 'lucide-react';
 import NotificationPanel from './NotificationPanel';
-import { dropdownPanel, DURATION, EASE, tapScale } from '../utils/motion';
+import SpotlightPalette from './SpotlightPalette';
+import { dropdownPanel, DURATION, EASE, SPRING, tapScale } from '../utils/motion';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
 import { openExternalSimulator } from '../utils/externalSimulator';
@@ -35,7 +36,7 @@ const ROUTE_TITLES = {
   '/settings': 'System Settings',
 };
 
-export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
+export default function Topbar({ onOpenMobileMenu, user, onLogout, spotlightOpen = false, setSpotlightOpen }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { sensors, workers, alerts, zones, mineStatus, socketConnected, refreshAll } = useMine();
@@ -77,12 +78,17 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        searchInputRef.current?.focus();
-        setSearchOpen(true);
+        if (setSpotlightOpen) {
+          setSpotlightOpen((v) => !v);
+        } else {
+          searchInputRef.current?.focus();
+          setSearchOpen(true);
+        }
       } else if (e.key === 'Escape') {
         setSearchOpen(false);
         setNotifOpen(false);
         setProfileOpen(false);
+        setSpotlightOpen?.(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -159,7 +165,15 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
 
   const modeBadgeContent = (
     <>
-      <span className={`h-2 w-2 rounded-full ${socketConnected ? 'bg-[#16A34A]' : 'bg-[#D97706]'}`} />
+      {socketConnected ? (
+        <span className="flex items-end gap-[2px] h-3" aria-hidden="true">
+          <span className="w-[2px] h-2.5 rounded-full bg-[#16A34A] sm-wave-bar" style={{ animationDelay: '0ms' }} />
+          <span className="w-[2px] h-3 rounded-full bg-[#16A34A] sm-wave-bar" style={{ animationDelay: '220ms' }} />
+          <span className="w-[2px] h-2 rounded-full bg-[#16A34A] sm-wave-bar" style={{ animationDelay: '440ms' }} />
+        </span>
+      ) : (
+        <span className="h-2 w-2 rounded-full bg-[#D97706] sm-pulse-safe" />
+      )}
       <span>{socketConnected ? 'Live' : 'Syncing'}</span>
       <span className="text-[#D4D4D8]">•</span>
       <span className="text-[#09090B] font-mono font-semibold text-[11px]">
@@ -169,7 +183,7 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
   );
 
   return (
-    <header className="no-print sticky top-0 z-20 h-16 px-4 lg:px-6 bg-white/95 backdrop-blur-md border-b border-[#E4E4E7] flex items-center justify-between gap-4">
+    <header className="no-print sticky top-0 z-20 h-16 px-4 lg:px-6 bg-white/85 mac-glass border-b border-[#E4E4E7] flex items-center justify-between gap-4">
       <div className="flex items-center gap-3 min-w-0">
         <button
           onClick={onOpenMobileMenu}
@@ -182,11 +196,22 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
         <div className="flex items-center gap-2 text-sm min-w-0">
           <span className="hidden sm:inline text-[#71717A] font-medium">Smart Mine</span>
           <ChevronRight className="hidden sm:inline h-4 w-4 text-[#A1A1AA]" />
-          <span className="font-semibold text-[#09090B] truncate">{pageTitle}</span>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={pageTitle}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={SPRING.macSnappy}
+              className="font-semibold text-[#09090B] truncate"
+            >
+              {pageTitle}
+            </motion.span>
+          </AnimatePresence>
         </div>
       </div>
 
-      {/* Permission-Filtered Search */}
+      {/* Permission-Filtered Spotlight Trigger */}
       {!isWorkerRole(user) ? (
         <div ref={searchRef} className="hidden md:block relative w-full max-w-md">
           <Search className="h-4 w-4 text-[#71717A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -194,16 +219,23 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
             ref={searchInputRef}
             type="text"
             value={globalQuery}
-            onFocus={() => setSearchOpen(true)}
+            onFocus={() => {
+              if (setSpotlightOpen) {
+                searchInputRef.current?.blur();
+                setSpotlightOpen(true);
+              } else {
+                setSearchOpen(true);
+              }
+            }}
             onChange={(e) => {
               setGlobalQuery(e.target.value);
               setSearchOpen(true);
             }}
-            placeholder="Search authorized sensors, zones, or records..."
-            className="mono-input w-full pl-10 pr-16 py-2 text-[13px]"
+            placeholder="Spotlight Search — sensors, 3D zones, crew, actions..."
+            className="mono-input w-full pl-10 pr-16 py-2 text-[13px] cursor-pointer"
           />
           <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 rounded border border-[#E4E4E7] bg-white text-[10px] font-mono text-[#71717A] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
-            Ctrl K
+            ⌘ K
           </kbd>
 
           <AnimatePresence>
@@ -254,6 +286,20 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
 
       {/* Right Controls */}
       <div className="flex items-center gap-2 shrink-0">
+        {!isWorkerRole(user) && mineStatus?.kpis && (
+          <div className="hidden 2xl:inline-flex items-center gap-3 px-3 py-1.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-[11px] font-mono">
+            <span className="inline-flex items-center gap-1 text-[#09090B]">
+              <Flame className="h-3 w-3 text-[#D97706]" />
+              <span>CH₄: {mineStatus.kpis.peakMethane ?? 0} ppm</span>
+            </span>
+            <span className="text-[#D4D4D8]">|</span>
+            <span className="inline-flex items-center gap-1 text-[#09090B]">
+              <Users className="h-3 w-3 text-[#16A34A]" />
+              <span>Crew: {mineStatus.kpis.workersInside ?? 0}</span>
+            </span>
+          </div>
+        )}
+
         {zoneRestricted && !isWorkerRole(user) && (
           <div className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#18181B] text-white text-[11px] font-mono font-medium">
             <MapPin className="h-3 w-3 text-[#A1A1AA]" />
@@ -262,26 +308,30 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
         )}
 
         {showSimButton && (
-          <button
+          <motion.button
             type="button"
+            whileHover={{ y: -1 }}
+            whileTap={tapScale}
             onClick={openExternalSimulator}
             title="Open external Sensor Simulator control page in a new window"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium shadow-sm transition-colors"
           >
             <ExternalLink className="h-3.5 w-3.5" />
             <span className="hidden md:inline">Sensor Simulator</span>
-          </button>
+          </motion.button>
         )}
 
         {canOpenHardware ? (
-          <button
+          <motion.button
             type="button"
+            whileHover={{ y: -1 }}
+            whileTap={tapScale}
             onClick={() => navigate('/hardware')}
             title="Open ESP32 & Wokwi Hardware Gateway"
             className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#FAFAFA] hover:bg-[#F4F4F5] border border-[#E4E4E7] text-xs font-medium text-[#09090B] transition-colors"
           >
             {modeBadgeContent}
-          </button>
+          </motion.button>
         ) : (
           <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs font-medium text-[#09090B]">
             {modeBadgeContent}
@@ -290,18 +340,26 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
 
         {showAlertsBell && (
           <div ref={notifRef} className="relative">
-            <button
+            <motion.button
+              whileHover={{ scale: 1.06, rotate: unreadAlertsCount > 0 ? -6 : 0 }}
+              whileTap={tapScale}
+              transition={SPRING.dock}
               onClick={() => setNotifOpen((v) => !v)}
               className="relative p-2 rounded-lg bg-[#FAFAFA] hover:bg-[#F4F4F5] border border-[#E4E4E7] text-[#09090B] transition-colors"
               aria-label="Notifications"
             >
               <Bell className="h-4 w-4" />
               {unreadAlertsCount > 0 && (
-                <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-mono font-semibold flex items-center justify-center">
+                <motion.span
+                  initial={{ scale: 0.6 }}
+                  animate={{ scale: 1 }}
+                  transition={SPRING.macBouncy}
+                  className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-mono font-semibold flex items-center justify-center sm-pulse-safe"
+                >
                   {unreadAlertsCount}
-                </span>
+                </motion.span>
               )}
-            </button>
+            </motion.button>
             <NotificationPanel
               open={notifOpen}
               onClose={() => setNotifOpen(false)}
@@ -404,6 +462,16 @@ export default function Topbar({ onOpenMobileMenu, user, onLogout }) {
           </AnimatePresence>
         </div>
       </div>
+
+      {setSpotlightOpen && (
+        <SpotlightPalette
+          open={spotlightOpen}
+          onClose={() => setSpotlightOpen(false)}
+          user={user}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      )}
     </header>
   );
 }

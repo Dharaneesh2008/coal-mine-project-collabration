@@ -19,6 +19,7 @@ import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import StatusBadge from '../components/StatusBadge';
 import OperationsTaskPanel from '../components/OperationsTaskPanel';
+import { MetricGridSkeleton, TableSkeleton } from '../components/Skeletons';
 
 export default function MineSupervisorModulePage() {
   const { user } = useAuth();
@@ -27,7 +28,7 @@ export default function MineSupervisorModulePage() {
   const canEscalate = hasPerm(user, 'alerts', 'create');
   const canManageFans = hasPerm(user, 'equipment', 'manage');
   const navigate = useNavigate();
-  const { workers, zones, alerts, operations, refreshAll } = useMine();
+  const { workers, zones, alerts, operations, initialLoading, refreshAll } = useMine();
   const [selectedZone, setSelectedZone] = useState('ALL');
   const [escalatingAlert, setEscalatingAlert] = useState(null);
   const [escalationNotes, setEscalationNotes] = useState('');
@@ -135,6 +136,13 @@ export default function MineSupervisorModulePage() {
       )}
 
       {/* Supervisor Shift KPIs (Strictly Shift Operational — zero HR/compliance/hardware links) */}
+      {initialLoading && zones.length === 0 ? (
+        <div className="space-y-5">
+          <MetricGridSkeleton count={4} />
+          <TableSkeleton rows={5} cols={4} />
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           title="Crew Underground Now"
@@ -347,6 +355,8 @@ export default function MineSupervisorModulePage() {
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* Escalation Modal */}
       {escalatingAlert && (

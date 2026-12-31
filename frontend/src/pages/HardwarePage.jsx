@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { modalOverlay, modalPanel, SPRING, tapScale } from '../utils/motion';
 import {
   Activity,
   AlertTriangle,
@@ -22,6 +24,7 @@ import { hasAnyPerm, hasPerm } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import LiveStatusIndicator from '../components/LiveStatusIndicator';
+import { TableSkeleton } from '../components/Skeletons';
 import { openExternalSimulator } from '../utils/externalSimulator';
 
 const DEFAULT_WOKWI_PAYLOAD = `{
@@ -136,12 +139,13 @@ ArduinoJson`;
 
 export default function HardwarePage() {
   const { user } = useAuth();
-  const { sensors, mineStatus, socketConnected, refreshAll } = useMine();
+  const { sensors, mineStatus, socketConnected, initialLoading, refreshAll } = useMine();
   const allowSimControls = hasPerm(user, 'settings', 'manage');
   const canCreateDevice = hasPerm(user, 'integrations', 'create');
   const canEditHw = hasAnyPerm(user, [['integrations', 'edit'], ['integrations', 'manage']]);
   const canDeleteDevice = hasPerm(user, 'integrations', 'delete');
   const [devices, setDevices] = useState([]);
+  const [loadingDevices, setLoadingDevices] = useState(true);
   const [payloadText, setPayloadText] = useState(DEFAULT_WOKWI_PAYLOAD);
   const [testResult, setTestResult] = useState(null);
   const [lastControls, setLastControls] = useState(null);
@@ -154,7 +158,12 @@ export default function HardwarePage() {
   const [activeCodeTab, setActiveCodeTab] = useState('sketch');
 
   const loadDevices = () => {
-    api.get('/devices').then(({ data }) => setDevices(data.devices || [])).catch(() => {});
+    setLoadingDevices(true);
+    api
+      .get('/devices')
+      .then(({ data }) => setDevices(data.devices || []))
+      .catch(() => {})
+      .finally(() => setLoadingDevices(false));
   };
 
   useEffect(() => {
@@ -442,17 +451,30 @@ export default function HardwarePage() {
                 {[
                   ['sketch', 'sketch.ino'],
                   ['libraries', 'libraries.txt'],
-                ].map(([id, label]) => (
-                  <button
-                    key={id}
-                    onClick={() => setActiveCodeTab(id)}
-                    className={`px-3 py-1 rounded-md font-mono transition-colors ${
-                      activeCodeTab === id ? 'bg-[#18181B] text-white shadow-sm' : 'text-[#52525B] hover:text-[#09090B]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+                ].map(([id, label]) => {
+                  const active = activeCodeTab === id;
+                  return (
+                    <motion.button
+                      key={id}
+                      type="button"
+                      whileTap={tapScale}
+                      onClick={() => setActiveCodeTab(id)}
+                      className={`relative px-3 py-1 rounded-md font-mono transition-colors ${
+                        active ? 'text-white' : 'text-[#52525B] hover:text-[#09090B]'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="hwCodeTabPill"
+                          transition={SPRING.macSnappy}
+                          className="absolute inset-0 rounded-md bg-[#18181B] shadow-sm"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="relative z-10">{label}</span>
+                    </motion.button>
+                  );
+                })}
               </div>
               <button
                 onClick={() =>
@@ -546,6 +568,9 @@ export default function HardwarePage() {
       </div>
 
       {/* Live Channel Status (Super Admin) / Protocol Spec (Mine Admin) & Provisioned Devices */}
+      {initialLoading && loadingDevices && devices.length === 0 ? (
+        <TableSkeleton rows={5} cols={6} />
+      ) : (
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {sensors.length > 0 ? (
           <div className="xl:col-span-7 mono-card p-5 space-y-3">
@@ -663,39 +688,58 @@ export default function HardwarePage() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Confirmation Dialog for Clearing Demo Values */}
-      {confirmClearModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="mono-card max-w-md w-full p-6 space-y-4 shadow-xl">
-            <div className="flex items-start gap-3">
-              <div className="h-9 w-9 rounded-lg bg-[#FEF2F2] text-[#DC2626] flex items-center justify-center shrink-0">
-                <Trash2 className="h-4 w-4" />
+      <AnimatePresence>
+        {confirmClearModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              variants={modalOverlay}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              onClick={() => setConfirmClearModal(false)}
+              className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
+            />
+            <motion.div
+              variants={modalPanel}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="relative z-10 mono-card max-w-md w-full p-6 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-start gap-3">
+                <div className="h-9 w-9 rounded-lg bg-[#FEF2F2] text-[#DC2626] flex items-center justify-center shrink-0">
+                  <Trash2 className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-[#0F172A]">Clear Demo Values &amp; Activate Wokwi Mode</h3>
+                  <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
+                    This will stop the built-in synthetic sensor simulator, purge all simulated sensor readings and demo alerts, and set every mine sensor to <span className="font-mono text-[#0F172A]">OFFLINE / Awaiting Wokwi</span> until live Wokwi packets arrive.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-sm font-semibold text-[#0F172A]">Clear Demo Values &amp; Activate Wokwi Mode</h3>
-                <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
-                  This will stop the built-in synthetic sensor simulator, purge all simulated sensor readings and demo alerts, and set every mine sensor to <span className="font-mono text-[#0F172A]">OFFLINE / Awaiting Wokwi</span> until live Wokwi packets arrive.
-                </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <motion.button
+                  whileTap={tapScale}
+                  onClick={() => setConfirmClearModal(false)}
+                  className="mono-btn-secondary px-4 py-2 text-xs"
+                >
+                  Cancel
+                </motion.button>
+                <motion.button
+                  whileTap={tapScale}
+                  onClick={handleActivateWokwiMode}
+                  className="mono-btn-primary px-4 py-2 text-xs"
+                >
+                  Activate Wokwi Mode
+                </motion.button>
               </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                onClick={() => setConfirmClearModal(false)}
-                className="mono-btn-secondary px-4 py-2 text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleActivateWokwiMode}
-                className="mono-btn-primary px-4 py-2 text-xs"
-              >
-                Activate Wokwi Mode
-              </button>
-            </div>
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
   );
 }

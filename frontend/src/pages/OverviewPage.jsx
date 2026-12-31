@@ -32,11 +32,13 @@ import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useMine } from '../contexts/MineContext';
 import { hasPerm } from '../utils/roleConfig';
-import { DURATION, staggerContainer, staggerItem, tapScale } from '../utils/motion';
+import { DURATION, EASE, hoverLift, hoverSlideRight, sectionReveal, SPRING, staggerContainer, staggerItem, tapScale } from '../utils/motion';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import StatusBadge from '../components/StatusBadge';
 import ErrorState from '../components/ErrorState';
+import TiltSurface from '../components/TiltSurface';
+import { ChartPanelSkeleton, OverviewSkeleton } from '../components/Skeletons';
 import { openExternalSimulator } from '../utils/externalSimulator';
 
 const METRIC_TABS = [
@@ -52,8 +54,9 @@ export default function OverviewPage() {
   const canViewTwin = hasPerm(user, 'digitalTwin', 'view');
   const canAckAlerts = hasPerm(user, 'alerts', 'edit');
   const navigate = useNavigate();
-  const { mineStatus, sensors, zones, workers, alerts, simStatus, socketConnected, refreshAll } = useMine();
+  const { mineStatus, sensors, zones, workers, alerts, simStatus, socketConnected, initialLoading, refreshAll } = useMine();
   const [trendData, setTrendData] = useState([]);
+  const [trendLoading, setTrendLoading] = useState(true);
   const [trendError, setTrendError] = useState('');
   const [equipment, setEquipment] = useState({ fans: [], machinery: [] });
   const [activeMetric, setActiveMetric] = useState('methane');
@@ -99,6 +102,7 @@ export default function OverviewPage() {
       if (componentActive.current) setTrendError('Unable to load live sensor trend history.');
     } finally {
       trendRequestActive.current = false;
+      if (componentActive.current) setTrendLoading(false);
     }
   }, []);
 
@@ -143,6 +147,16 @@ export default function OverviewPage() {
   const unresolvedAlerts = alerts.filter((a) => a.status !== 'RESOLVED');
   const recentRfid = mineStatus?.recentRfid || [];
   const currentTabMeta = METRIC_TABS.find((t) => t.id === activeMetric) || METRIC_TABS[0];
+  const nominalSensors = sensors.filter((s) => s.status === 'NORMAL' || s.status === 'OFFLINE').length;
+  const safetyScore = sensors.length > 0 ? Math.max(12, Math.round((nominalSensors / sensors.length) * 100 - kpis.criticalIncidents * 8)) : 100;
+  const gaugeRadius = 32;
+  const gaugeCirc = 2 * Math.PI * gaugeRadius;
+  const gaugeStroke =
+    mineStatusLabel === 'CRITICAL' ? '#DC2626' : mineStatusLabel === 'WARNING' ? '#D97706' : '#16A34A';
+
+  if (initialLoading && zones.length === 0 && sensors.length === 0) {
+    return <OverviewSkeleton />;
+  }
 
   return (
     <div className="space-y-6">
@@ -209,6 +223,79 @@ export default function OverviewPage() {
           </>
         }
       />
+
+      {/* Executive Command Hero Strip: Animated Radial Safety Gauge & Atmospheric Peaks */}
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={SPRING.mac}
+        className="mono-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5 overflow-hidden relative"
+      >
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="relative h-20 w-20 shrink-0 flex items-center justify-center">
+            <svg className="h-20 w-20 -rotate-90" viewBox="0 0 80 80" aria-hidden="true">
+              <circle cx="40" cy="40" r={gaugeRadius} fill="none" stroke="#E4E4E7" strokeWidth="6" />
+              <motion.circle
+                cx="40"
+                cy="40"
+                r={gaugeRadius}
+                fill="none"
+                stroke={gaugeStroke}
+                strokeWidth="6"
+                strokeLinecap="round"
+                strokeDasharray={gaugeCirc}
+                initial={{ strokeDashoffset: gaugeCirc }}
+                animate={{ strokeDashoffset: gaugeCirc * (1 - Math.max(0, Math.min(100, safetyScore)) / 100) }}
+                transition={{ duration: 0.9, ease: EASE.mac }}
+              />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span className="text-base font-bold font-mono tabular-nums text-[#09090B]">{safetyScore}%</span>
+              <span className="text-[9px] font-mono uppercase tracking-wider text-[#71717A]">Safety</span>
+            </div>
+          </div>
+
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-mono uppercase tracking-wider text-[#71717A]">
+                Subterranean Telemetry Index
+              </span>
+              <StatusBadge status={mineStatusLabel} size="xs" />
+            </div>
+            <h2 className="text-base font-semibold text-[#09090B] truncate">
+              {kpis.criticalIncidents > 0
+                ? `${kpis.criticalIncidents} Critical Hazard${kpis.criticalIncidents > 1 ? 's' : ''} Require Immediate Triage`
+                : kpis.activeWarnings > 0
+                ? `${kpis.activeWarnings} Elevated Warning${kpis.activeWarnings > 1 ? 's' : ''} Under Active Monitoring`
+                : 'All Monitored Mine Sectors Operating Within Safe Thresholds'}
+            </h2>
+            <p className="text-xs text-[#71717A]">
+              Real-time atmospheric aggregation across {zones.length} underground sectors &amp; {kpis.onlineSensors} active telemetry channels.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
+          {[
+            { label: 'Peak CH₄', val: `${kpis.peakMethane ?? 0} ppm`, alert: (kpis.peakMethane ?? 0) >= 800 },
+            { label: 'Peak CO', val: `${kpis.peakCO ?? 0} ppm`, alert: (kpis.peakCO ?? 0) >= 35 },
+            { label: 'Avg Temp', val: `${kpis.avgTemperature ?? 0} °C`, alert: (kpis.avgTemperature ?? 0) >= 34 },
+            { label: 'Avg Dust', val: `${kpis.avgDust ?? 0} µg/m³`, alert: (kpis.avgDust ?? 0) >= 120 },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className={`px-3.5 py-2.5 rounded-xl border text-left ${
+                item.alert ? 'bg-[#FFFBEB] border-[#FDE68A]' : 'bg-[#FAFAFA] border-[#E4E4E7]'
+              }`}
+            >
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">{item.label}</div>
+              <div className={`text-sm font-semibold font-mono tabular-nums mt-0.5 ${item.alert ? 'text-[#B45309]' : 'text-[#09090B]'}`}>
+                {item.val}
+              </div>
+            </div>
+          ))}
+        </div>
+      </motion.div>
 
       {/* 6 Summary Cards — staggered GPU-composited entry */}
       <motion.div
@@ -317,10 +404,11 @@ export default function OverviewPage() {
                   : 'border-l-4 border-l-[#16A34A]';
 
               return (
-                <div
+                <TiltSurface
                   key={z.zoneId}
+                  maxTilt={4.5}
                   onClick={() => navigate(`/digital-twin?zone=${z.zoneId}`)}
-                  className={`p-4 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] hover:border-[#09090B] hover:bg-white transition-all cursor-pointer flex flex-col justify-between gap-3 ${borderAccent}`}
+                  className={`mac-spotlight-card p-4 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] hover:border-[#09090B] hover:bg-white hover:shadow-lg transition-all cursor-pointer flex flex-col justify-between gap-3 ${borderAccent}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -348,11 +436,23 @@ export default function OverviewPage() {
                     </div>
                   </div>
 
+                  {/* Animated Fan Airflow & Node Health Progress Bars */}
+                  <div className="space-y-1.5">
+                    <div className="h-1.5 w-full rounded-full bg-[#E4E4E7] overflow-hidden">
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${Math.max(4, Math.min(100, z.fanSpeedPercent ?? 0))}%` }}
+                        transition={{ duration: 0.6, ease: EASE.mac }}
+                        className="h-full rounded-full bg-[#0891B2]"
+                      />
+                    </div>
+                  </div>
+
                   <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#E4E4E7] text-[#52525B]">
                     <span className="truncate">{z.buzzerActive ? 'Alarm Buzzer ACTIVE' : 'Buzzer Standby'}</span>
                     <span className="font-semibold text-[#09090B] shrink-0">Inspect 3D →</span>
                   </div>
-                </div>
+                </TiltSurface>
               );
             })}
           </div>
@@ -376,8 +476,15 @@ export default function OverviewPage() {
                 No unresolved alerts. All zones are operating within safe thresholds.
               </div>
             ) : (
-              unresolvedAlerts.slice(0, 6).map((a) => (
-                <div key={a.alertId} className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-1.5">
+              unresolvedAlerts.slice(0, 6).map((a, idx) => (
+                <motion.div
+                  key={a.alertId}
+                  initial={{ opacity: 0, x: 10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  whileHover={hoverSlideRight}
+                  transition={{ ...SPRING.macSoft, delay: Math.min(idx * 0.04, 0.2) }}
+                  className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-1.5"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#0F172A] truncate">{a.title}</span>
                     <StatusBadge status={a.severity} size="xs" />
@@ -386,15 +493,16 @@ export default function OverviewPage() {
                   <div className="flex items-center justify-between pt-1 text-[11px] text-[#64748B]">
                     <span className="font-mono">{a.zoneId} • {new Date(a.createdAt).toLocaleTimeString()}</span>
                     {a.status === 'ACTIVE' && canAckAlerts && (
-                      <button
+                      <motion.button
+                        whileTap={tapScale}
                         onClick={() => handleQuickAck(a.alertId)}
                         className="font-semibold text-[#09090B] hover:underline flex items-center gap-1"
                       >
                         <CheckCircle2 className="h-3 w-3" /> Acknowledge
-                      </button>
+                      </motion.button>
                     )}
                   </div>
-                </div>
+                </motion.div>
               ))
             )}
           </div>
@@ -436,7 +544,9 @@ export default function OverviewPage() {
           </div>
 
           <div className="h-64 w-full">
-            {trendError ? (
+            {trendLoading && trendData.length === 0 ? (
+              <ChartPanelSkeleton heightClass="h-64" showHeader={false} />
+            ) : trendError ? (
               <ErrorState title="Trend Data Unavailable" message={trendError} onRetry={loadTrend} />
             ) : trendData.length === 0 ? (
               <div className="h-full rounded-xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] flex flex-col items-center justify-center text-center p-6 gap-2.5">
@@ -499,7 +609,13 @@ export default function OverviewPage() {
         </div>
 
         {/* Sensor Overview */}
-        <div className="xl:col-span-4 mono-card p-5 flex flex-col">
+        <motion.div
+          variants={sectionReveal}
+          initial="hidden"
+          whileInView="visible"
+          viewport={{ once: true, amount: 0.2 }}
+          className="xl:col-span-4 mono-card p-5 flex flex-col"
+        >
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-sm font-semibold text-[#0F172A]">Sensor Overview</h2>
             <Link to="/sensors" className="text-xs font-semibold text-[#09090B] hover:underline">
@@ -507,10 +623,18 @@ export default function OverviewPage() {
             </Link>
           </div>
           <div className="space-y-2.5 flex-1">
-            {sensors.slice(0, 5).map((s) => {
+            {sensors.slice(0, 5).map((s, idx) => {
               const isAwaiting = s.status === 'OFFLINE' || s.deviceId === 'AWAITING-WOKWI';
               return (
-                <div key={s.sensorId} className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-2">
+                <motion.div
+                  key={s.sensorId}
+                  initial={{ opacity: 0, x: 8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  whileHover={hoverSlideRight}
+                  transition={{ ...SPRING.macSoft, delay: idx * 0.04 }}
+                  className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-2 cursor-pointer"
+                  onClick={() => navigate('/sensors')}
+                >
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-[#0F172A] truncate">{s.name}</div>
                     <div className="text-[11px] font-mono text-[#64748B]">{s.sensorId} • {s.zoneId}</div>
@@ -521,15 +645,21 @@ export default function OverviewPage() {
                     </div>
                     <StatusBadge status={s.status} size="xs" />
                   </div>
-                </div>
+                </motion.div>
               );
             })}
           </div>
-        </div>
+        </motion.div>
       </div>
 
       {/* Bottom Row: Worker Status Summary + Equipment Status */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <motion.div
+        variants={sectionReveal}
+        initial="hidden"
+        whileInView="visible"
+        viewport={{ once: true, amount: 0.15 }}
+        className="grid grid-cols-1 lg:grid-cols-2 gap-5"
+      >
         <div className="mono-card p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -601,7 +731,7 @@ export default function OverviewPage() {
             ))}
           </div>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

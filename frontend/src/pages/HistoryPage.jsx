@@ -6,9 +6,11 @@ import FilterBar from '../components/FilterBar';
 import SearchBar from '../components/SearchBar';
 import DataTable from '../components/DataTable';
 import StatusBadge from '../components/StatusBadge';
+import { TableSkeleton } from '../components/Skeletons';
 
 export default function HistoryPage() {
   const [readings, setReadings] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('ALL');
@@ -17,6 +19,7 @@ export default function HistoryPage() {
   const [page, setPage] = useState(1);
 
   useEffect(() => {
+    setLoading(true);
     const params = new URLSearchParams({ page: String(page), limit: '25', sort, category, zoneId, search });
     api
       .get(`/sensors/history?${params.toString()}`)
@@ -24,7 +27,8 @@ export default function HistoryPage() {
         setReadings(data.readings || []);
         setPagination(data.pagination || { page: 1, totalPages: 1, total: 0 });
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, [page, sort, category, zoneId, search]);
 
   const exportCsv = async () => {
@@ -139,7 +143,11 @@ export default function HistoryPage() {
         </select>
       </FilterBar>
 
-      <DataTable columns={columns} data={readings} keyField="_id" />
+      {loading && readings.length === 0 ? (
+        <TableSkeleton rows={8} cols={7} />
+      ) : (
+        <DataTable columns={columns} data={readings} keyField="_id" />
+      )}
 
       <div className="mono-card px-4 py-3 flex items-center justify-between text-xs text-[#64748B]">
         <span className="flex items-center gap-2">

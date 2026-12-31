@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { hoverLift, hoverSlideRight, SPRING, staggerContainer, staggerItem, tapScale } from '../utils/motion';
 import {
   Activity,
   AlertTriangle,
@@ -23,6 +25,7 @@ import { getSocket } from '../services/socket';
 import { useMine } from '../contexts/MineContext';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
+import { SuperAdminSkeleton } from '../components/Skeletons';
 import { openExternalSimulator } from '../utils/externalSimulator';
 
 const DIRECTORY_GROUPS = [
@@ -57,7 +60,7 @@ const DIRECTORY_GROUPS = [
 
 export default function SuperAdminDashboardPage() {
   const navigate = useNavigate();
-  const { mineStatus, zones, alerts, sensors, workers } = useMine();
+  const { mineStatus, zones, alerts, sensors, workers, initialLoading } = useMine();
   const [recentAudits, setRecentAudits] = useState([]);
 
   useEffect(() => {
@@ -113,6 +116,10 @@ export default function SuperAdminDashboardPage() {
         }
       />
 
+      {initialLoading && zones.length === 0 ? (
+        <SuperAdminSkeleton />
+      ) : (
+      <>
       {/* Segmented Operational Summary Strips (Dense, scannable, non-card-wall) */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         <div className="mono-card overflow-hidden">
@@ -256,34 +263,52 @@ export default function SuperAdminDashboardPage() {
             {recentAudits.length === 0 ? (
               <div className="p-8 text-center text-xs text-[#71717A]">No recent events logged.</div>
             ) : (
-              recentAudits.map((a) => (
-                <div key={a._id || a.auditId} className="px-5 py-3 flex items-center justify-between gap-3 text-xs hover:bg-[#FAFAFA]">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-semibold text-[#09090B]">{a.action}</span>
-                      <span className="text-[10px] font-mono text-[#71717A]">{a.module}</span>
+              <AnimatePresence initial={false}>
+                {recentAudits.map((a, idx) => (
+                  <motion.div
+                    key={a._id || a.auditId}
+                    initial={{ opacity: 0, x: 10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ ...SPRING.macSoft, delay: Math.min(idx * 0.03, 0.2) }}
+                    className="px-5 py-3 flex items-center justify-between gap-3 text-xs hover:bg-[#FAFAFA]"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-semibold text-[#09090B]">{a.action}</span>
+                        <span className="text-[10px] font-mono text-[#71717A]">{a.module}</span>
+                      </div>
+                      <div className="text-[11px] text-[#52525B] truncate mt-0.5">
+                        {a.username} ({a.role})
+                      </div>
                     </div>
-                    <div className="text-[11px] text-[#52525B] truncate mt-0.5">
-                      {a.username} ({a.role})
+                    <div className="text-right shrink-0">
+                      <StatusBadge status={a.status === 'SUCCESS' ? 'ONLINE' : 'CRITICAL'} label={a.status} size="xs" />
+                      <div className="text-[10px] font-mono text-[#71717A] mt-1">
+                        {new Date(a.createdAt).toLocaleTimeString()}
+                      </div>
                     </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <StatusBadge status={a.status === 'SUCCESS' ? 'ONLINE' : 'CRITICAL'} label={a.status} size="xs" />
-                    <div className="text-[10px] font-mono text-[#71717A] mt-1">
-                      {new Date(a.createdAt).toLocaleTimeString()}
-                    </div>
-                  </div>
-                </div>
-              ))
+                  </motion.div>
+                ))}
+              </AnimatePresence>
             )}
           </div>
         </div>
       </div>
 
       {/* Grouped System Directory */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <motion.div
+        variants={staggerContainer}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-1 lg:grid-cols-3 gap-4"
+      >
         {DIRECTORY_GROUPS.map((section) => (
-          <div key={section.group} className="mono-card overflow-hidden">
+          <motion.div
+            key={section.group}
+            variants={staggerItem}
+            whileHover={hoverLift}
+            className="mono-card overflow-hidden"
+          >
             <div className="px-4 py-3 bg-[#FAFAFA] border-b border-[#E4E4E7] text-xs font-semibold text-[#09090B]">
               {section.group}
             </div>
@@ -296,21 +321,26 @@ export default function SuperAdminDashboardPage() {
                     to={item.to}
                     className="group px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#FAFAFA] transition-colors"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <Icon className="h-4 w-4 text-[#71717A] group-hover:text-[#09090B] shrink-0 transition-colors" />
+                    <motion.div
+                      whileHover={hoverSlideRight}
+                      className="flex items-center gap-3 min-w-0"
+                    >
+                      <Icon className="h-4 w-4 text-[#71717A] group-hover:text-[#09090B] shrink-0 transition-transform group-hover:scale-110" />
                       <div className="min-w-0">
                         <div className="text-xs font-medium text-[#09090B] truncate">{item.title}</div>
                         <div className="text-[11px] text-[#71717A] truncate">{item.desc}</div>
                       </div>
-                    </div>
-                    <ArrowUpRight className="h-3.5 w-3.5 text-[#A1A1AA] group-hover:text-[#09090B] shrink-0 transition-colors" />
+                    </motion.div>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-[#A1A1AA] group-hover:text-[#09090B] shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </Link>
                 );
               })}
             </div>
-          </div>
+          </motion.div>
         ))}
-      </div>
+      </motion.div>
+      </>
+      )}
     </div>
   );
 }
