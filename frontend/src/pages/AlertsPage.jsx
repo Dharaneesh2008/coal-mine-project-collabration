@@ -14,10 +14,11 @@ import DetailDrawer from '../components/DetailDrawer';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusBadge from '../components/StatusBadge';
 import EmptyState from '../components/EmptyState';
+import { FilterBarSkeleton, MetricGridSkeleton, TableSkeleton } from '../components/Skeletons';
 
 export default function AlertsPage() {
   const { user } = useAuth();
-  const { alerts, refreshAll } = useMine();
+  const { alerts, initialLoading, refreshAll } = useMine();
   const allowCreate = hasPerm(user, 'alerts', 'create');
   const allowAck = hasPerm(user, 'alerts', 'edit');
   const allowResolve = hasPerm(user, 'alerts', 'approve');
@@ -151,6 +152,14 @@ export default function AlertsPage() {
         }
       />
 
+      {initialLoading && alerts.length === 0 ? (
+        <div className="space-y-5">
+          <MetricGridSkeleton count={4} />
+          <FilterBarSkeleton controls={3} />
+          <TableSkeleton rows={6} cols={5} />
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard title="Active Critical Alerts" value={criticalCount} subtitle="Immediate response" icon={ShieldAlert} tone={criticalCount > 0 ? 'critical' : 'success'} />
         <MetricCard title="Active Warnings" value={warningCount} subtitle="Elevated hazard state" icon={AlertTriangle} tone={warningCount > 0 ? 'warning' : 'neutral'} />
@@ -294,6 +303,8 @@ export default function AlertsPage() {
           />
         )}
       </div>
+      </>
+      )}
 
       <DetailDrawer
         open={!!selectedAlert}

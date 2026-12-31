@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { Copy, Plus, RotateCcw, Save, Search, Shield, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -6,10 +7,13 @@ import { ACTIONS, ACTION_LABELS, MODULES } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { RolesMatrixSkeleton } from '../components/Skeletons';
+import { hoverLift, tapScale } from '../utils/motion';
 
 export default function RolesPage() {
   const { refreshUser } = useAuth();
   const [roles, setRoles] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [selectedRoleId, setSelectedRoleId] = useState(null);
   const [draftRole, setDraftRole] = useState(null);
   const [moduleSearch, setModuleSearch] = useState('');
@@ -21,6 +25,7 @@ export default function RolesPage() {
   const [feedback, setFeedback] = useState('');
 
   const loadRoles = () => {
+    setLoading(true);
     api
       .get('/roles')
       .then(({ data }) => {
@@ -34,7 +39,8 @@ export default function RolesPage() {
           if (found) setDraftRole(JSON.parse(JSON.stringify(found)));
         }
       })
-      .catch((err) => setFeedback(err.response?.data?.error || 'Could not load roles.'));
+      .catch((err) => setFeedback(err.response?.data?.error || 'Could not load roles.'))
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -173,14 +179,19 @@ export default function RolesPage() {
         </div>
       )}
 
+      {loading && roles.length === 0 ? (
+        <RolesMatrixSkeleton />
+      ) : (
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {/* Left: Role Selector Cards */}
         <div className="xl:col-span-4 space-y-2.5">
           {roles.map((r) => {
             const active = draftRole?._id === r._id;
             return (
-              <div
+              <motion.div
                 key={r._id}
+                whileHover={hoverLift}
+                whileTap={tapScale}
                 onClick={() => selectRole(r)}
                 className={`mono-card p-4 cursor-pointer transition-all space-y-2 ${
                   active ? 'border-[#18181B] ring-1 ring-[#18181B] bg-white' : 'hover:border-[#A1A1AA]'
@@ -205,7 +216,7 @@ export default function RolesPage() {
                     {r.isSuperAdmin ? 'LOCKED ROOT' : r.isSystem ? 'SYSTEM ROLE' : 'CUSTOM ROLE'} • {r.defaultZoneScope}
                   </span>
                 </div>
-              </div>
+              </motion.div>
             );
           })}
         </div>
@@ -397,6 +408,7 @@ export default function RolesPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* Create Custom Role Modal */}
       {showCreate && (

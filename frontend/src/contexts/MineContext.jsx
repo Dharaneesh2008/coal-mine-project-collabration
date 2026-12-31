@@ -18,6 +18,7 @@ export function MineProvider({ children }) {
   const [simStatus, setSimStatus] = useState({ running: true, scenario: 'NORMAL', intervalMs: 3000 });
   const [socketConnected, setSocketConnected] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const refreshSequence = useRef(0);
 
@@ -37,6 +38,7 @@ export function MineProvider({ children }) {
       setOperations([]);
       setLoadError('');
       setLoading(false);
+      setInitialLoading(false);
       return;
     }
 
@@ -86,7 +88,10 @@ export function MineProvider({ children }) {
         setLoadError('Unable to load mine data. Check the backend connection and retry.');
       }
     } finally {
-      if (sequence === refreshSequence.current) setLoading(false);
+      if (sequence === refreshSequence.current) {
+        setLoading(false);
+        setInitialLoading(false);
+      }
     }
   }, [isAuthenticated, user, canSeeWorkers, canSeeAlerts, canSeeSensors, canSeeOps]);
 
@@ -229,6 +234,7 @@ export function MineProvider({ children }) {
         simStatus,
         socketConnected,
         loading,
+        initialLoading,
         loadError,
         refreshAll,
       }}

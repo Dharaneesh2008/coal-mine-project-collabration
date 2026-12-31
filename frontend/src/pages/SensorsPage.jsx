@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { Activity, AlertTriangle, CheckCircle2, Edit3, ExternalLink, Info, LayoutGrid, Plus, Radio, Table2, Trash2, X } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -24,11 +25,13 @@ import DetailDrawer from '../components/DetailDrawer';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusBadge from '../components/StatusBadge';
 import ChartPanel from '../components/ChartPanel';
+import { CardGridSkeleton, ChartPanelSkeleton, FilterBarSkeleton, MetricGridSkeleton, TableSkeleton } from '../components/Skeletons';
 import { openExternalSimulator } from '../utils/externalSimulator';
+import { SPRING, staggerContainer, staggerItem, tapScale } from '../utils/motion';
 
 export default function SensorsPage() {
   const { user } = useAuth();
-  const { sensors, mineStatus, refreshAll } = useMine();
+  const { sensors, mineStatus, initialLoading, refreshAll } = useMine();
   const allowSimTools = hasPerm(user, 'settings', 'manage');
   const canCreateSensor = hasPerm(user, 'sensors', 'create');
   const canEditSensor = hasPerm(user, 'sensors', 'edit');
@@ -42,6 +45,7 @@ export default function SensorsPage() {
   const [selectedSensorId, setSelectedSensorId] = useState('SENSOR-001');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [sensorFeedback, setSensorFeedback] = useState('');
   const [showSensorModal, setShowSensorModal] = useState(false);
   const [editingSensor, setEditingSensor] = useState(null);
@@ -171,6 +175,7 @@ export default function SensorsPage() {
 
   useEffect(() => {
     if (!activeSensor?.sensorId) return;
+    setHistoryLoading(true);
     api
       .get(`/sensors/${activeSensor.sensorId}?limit=30`)
       .then(({ data }) => {
@@ -182,7 +187,8 @@ export default function SensorsPage() {
           }))
         );
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setHistoryLoading(false));
   }, [activeSensor?.sensorId, drawerOpen]);
 
   useEffect(() => {
@@ -337,27 +343,55 @@ export default function SensorsPage() {
               </Link>
             )}
             <div className="flex items-center gap-1 bg-white border border-[#E4E4E7] rounded-lg p-1">
-              <button
+              <motion.button
+                whileTap={tapScale}
                 onClick={() => setViewMode('grid')}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 ${
-                  viewMode === 'grid' ? 'bg-[#18181B] text-white shadow-sm' : 'text-[#52525B] hover:text-[#09090B]'
+                className={`relative px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                  viewMode === 'grid' ? 'text-white' : 'text-[#52525B] hover:text-[#09090B]'
                 }`}
               >
-                <LayoutGrid className="h-3.5 w-3.5" /> Cards
-              </button>
-              <button
+                {viewMode === 'grid' && (
+                  <motion.span
+                    layoutId="sensorViewModePill"
+                    transition={SPRING.macSnappy}
+                    className="absolute inset-0 rounded-md bg-[#18181B] shadow-sm"
+                    aria-hidden="true"
+                  />
+                )}
+                <LayoutGrid className="relative z-10 h-3.5 w-3.5" />
+                <span className="relative z-10">Cards</span>
+              </motion.button>
+              <motion.button
+                whileTap={tapScale}
                 onClick={() => setViewMode('table')}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 ${
-                  viewMode === 'table' ? 'bg-[#18181B] text-white shadow-sm' : 'text-[#52525B] hover:text-[#09090B]'
+                className={`relative px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                  viewMode === 'table' ? 'text-white' : 'text-[#52525B] hover:text-[#09090B]'
                 }`}
               >
-                <Table2 className="h-3.5 w-3.5" /> Table
-              </button>
+                {viewMode === 'table' && (
+                  <motion.span
+                    layoutId="sensorViewModePill"
+                    transition={SPRING.macSnappy}
+                    className="absolute inset-0 rounded-md bg-[#18181B] shadow-sm"
+                    aria-hidden="true"
+                  />
+                )}
+                <Table2 className="relative z-10 h-3.5 w-3.5" />
+                <span className="relative z-10">Table</span>
+              </motion.button>
             </div>
           </div>
         }
       />
 
+      {initialLoading && sensors.length === 0 ? (
+        <div className="space-y-5">
+          <MetricGridSkeleton count={4} />
+          <FilterBarSkeleton controls={3} />
+          {viewMode === 'table' ? <TableSkeleton rows={6} cols={6} /> : <CardGridSkeleton count={6} />}
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard title="Total Deployed Nodes" value={sensors.length} subtitle="Across 5 mine zones" icon={Radio} tone="info" />
         <MetricCard title="Online Connections" value={`${onlineCount} / ${sensors.length}`} subtitle="Telemetry active" icon={CheckCircle2} tone={onlineCount > 0 ? 'success' : 'cyan'} />
@@ -420,14 +454,24 @@ export default function SensorsPage() {
       {viewMode === 'table' ? (
         <DataTable columns={columns} data={filtered} keyField="sensorId" selectedKey={activeSensor?.sensorId} onRowClick={openSensorDetail} />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <motion.div
+          variants={staggerContainer}
+          initial="hidden"
+          animate="visible"
+          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
+        >
           {filtered.map((s) => (
-            <SensorCard key={s.sensorId} sensor={s} selected={activeSensor?.sensorId === s.sensorId} onClick={() => openSensorDetail(s)} />
+            <motion.div key={s.sensorId} variants={staggerItem}>
+              <SensorCard sensor={s} selected={activeSensor?.sensorId === s.sensorId} onClick={() => openSensorDetail(s)} />
+            </motion.div>
           ))}
-        </div>
+        </motion.div>
       )}
 
       {activeSensor && (
+        historyLoading && history.length === 0 ? (
+          <ChartPanelSkeleton heightClass="h-64" />
+        ) : (
         <ChartPanel
           title={`${activeSensor.sensorId} — ${activeSensor.name} History`}
           subtitle={`Calibrated (${activeSensor.unit}) vs Raw ADC • ${activeSensor.zoneId} (${activeSensor.sourceMode})`}
@@ -451,6 +495,9 @@ export default function SensorsPage() {
             </LineChart>
           </ResponsiveContainer>
         </ChartPanel>
+        )
+      )}
+      </>
       )}
 
       <DetailDrawer
@@ -506,17 +553,21 @@ export default function SensorsPage() {
               </div>
             </div>
 
-            <div className="h-52 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] p-2">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={history}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="time" stroke="#64748B" fontSize={10} />
-                  <YAxis stroke="#0F172A" fontSize={10} />
-                  <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderColor: '#E2E8F0', fontSize: '11px', color: '#0F172A' }} />
-                  <Line type="monotone" dataKey="calibrated" stroke="#0F172A" strokeWidth={2} dot={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+            {historyLoading && history.length === 0 ? (
+              <ChartPanelSkeleton heightClass="h-52" showHeader={false} />
+            ) : (
+              <div className="h-52 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] p-2">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={history}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <XAxis dataKey="time" stroke="#64748B" fontSize={10} />
+                    <YAxis stroke="#0F172A" fontSize={10} />
+                    <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderColor: '#E2E8F0', fontSize: '11px', color: '#0F172A' }} />
+                    <Line type="monotone" dataKey="calibrated" stroke="#0F172A" strokeWidth={2} dot={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            )}
 
             {(canEditSensor || canDeleteSensor) && (
               <div className="flex items-center gap-2 pt-2 border-t border-[#E4E4E7]">

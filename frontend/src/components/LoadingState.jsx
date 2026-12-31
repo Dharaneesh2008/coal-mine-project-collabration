@@ -1,19 +1,17 @@
 import React from 'react';
+import { MetricGridSkeleton, ChartPanelSkeleton } from './Skeletons';
 
 export default function LoadingState({ rows = 4, label = 'Loading telemetry...' }) {
   return (
-    <div className="mono-card p-5 space-y-3" role="status" aria-live="polite">
-      <div className="text-xs text-[#52525B] font-medium flex items-center gap-2">
+    <div className="space-y-5" role="status" aria-live="polite">
+      <div className="mono-card px-4 py-2.5 text-xs text-[#52525B] font-medium flex items-center gap-2">
         <span className="h-2 w-2 rounded-full bg-[#18181B] sm-pulse-safe" />
         <span>{label}</span>
       </div>
-      <div className="space-y-2.5">
-        {Array.from({ length: rows }).map((_, i) => (
-          <div
-            key={i}
-            className="h-10 rounded-lg sm-skeleton border border-[#E4E4E7]"
-            style={{ width: `${Math.max(72, 100 - (i % 3) * 8)}%` }}
-          />
+      <MetricGridSkeleton count={4} />
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        {Array.from({ length: Math.min(4, Math.max(2, rows)) }).map((_, i) => (
+          <ChartPanelSkeleton key={i} heightClass="h-64" />
         ))}
       </div>
     </div>

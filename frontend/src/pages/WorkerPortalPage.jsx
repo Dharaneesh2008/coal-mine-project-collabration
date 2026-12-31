@@ -25,6 +25,7 @@ import MetricCard from '../components/MetricCard';
 import StatusBadge from '../components/StatusBadge';
 import ConfirmDialog from '../components/ConfirmDialog';
 import SosHoldButton from '../components/SosHoldButton';
+import { WorkerPortalSkeleton } from '../components/Skeletons';
 
 const PPE_CHECKLIST_ITEMS = [
   { id: 'capLamp', label: 'Cap lamp battery charged & tested' },
@@ -181,7 +182,7 @@ export default function WorkerPortalPage() {
   };
 
   if (loading && !dossier) {
-    return <div className="mono-card p-10 text-center text-sm text-[#71717A]">Loading your personal safety portal...</div>;
+    return <WorkerPortalSkeleton />;
   }
 
   const profile = dossier?.profile || {};

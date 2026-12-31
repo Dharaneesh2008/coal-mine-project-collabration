@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { Activity, Edit3, Fan, MapPin, Plus, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import api from '../services/api';
 import { getSocket } from '../services/socket';
@@ -7,6 +8,8 @@ import { hasAnyPerm, hasPerm, isZoneRestricted } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import StatusBadge from '../components/StatusBadge';
+import { CardGridSkeleton, MetricGridSkeleton } from '../components/Skeletons';
+import { hoverLift, staggerContainer, staggerItem } from '../utils/motion';
 
 export default function ZonesPage() {
   const { user } = useAuth();
@@ -184,19 +187,28 @@ export default function ZonesPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <MetricCard title="Accessible Zones" value={zones.length} subtitle="Registered underground sectors" icon={MapPin} tone="neutral" />
-        <MetricCard title="Active Ventilation" value={activeFans} subtitle={`Out of ${zones.length} sectors`} icon={Fan} tone={activeFans > 0 ? 'info' : 'neutral'} />
-        <MetricCard title="Online Sensors" value={totalOnlineSensors} subtitle="Live IoT telemetry nodes" icon={Activity} tone="success" />
-        <MetricCard title="Underground Crew" value={totalActiveCrew} subtitle="Checked in via RFID gates" icon={Users} tone="neutral" />
-      </div>
-
       {loading && zones.length === 0 ? (
-        <div className="mono-card p-10 text-center text-sm text-[#71717A]">Loading mine zones...</div>
+        <div className="space-y-4">
+          <MetricGridSkeleton count={4} />
+          <CardGridSkeleton count={6} />
+        </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <MetricCard title="Accessible Zones" value={zones.length} subtitle="Registered underground sectors" icon={MapPin} tone="neutral" />
+          <MetricCard title="Active Ventilation" value={activeFans} subtitle={`Out of ${zones.length} sectors`} icon={Fan} tone={activeFans > 0 ? 'info' : 'neutral'} />
+          <MetricCard title="Online Sensors" value={totalOnlineSensors} subtitle="Live IoT telemetry nodes" icon={Activity} tone="success" />
+          <MetricCard title="Underground Crew" value={totalActiveCrew} subtitle="Checked in via RFID gates" icon={Users} tone="neutral" />
+        </div>
+
+        <motion.div
+          variants={staggerContainer}
+          initial="hidden"
+          animate="visible"
+          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
+        >
           {zones.map((z) => (
-            <div key={z.zoneId} className="mono-card p-5 flex flex-col justify-between gap-4">
+            <motion.div key={z.zoneId} variants={staggerItem} whileHover={hoverLift} className="mono-card p-5 flex flex-col justify-between gap-4">
               <div>
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -271,9 +283,10 @@ export default function ZonesPage() {
                     : 'Mine Operations'}
                 </span>
               </div>
-            </div>
-          ))}
-        </div>
+          </motion.div>
+        ))}
+        </motion.div>
+        </>
       )}
 
       {showModal && (

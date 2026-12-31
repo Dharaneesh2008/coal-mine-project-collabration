@@ -7,6 +7,7 @@ import { hasPerm, MODULES, ROLES } from '../utils/roleConfig';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import FilterBar from '../components/FilterBar';
+import { TableRowsSkeleton } from '../components/Skeletons';
 
 const STATUS_BADGE = {
   SUCCESS: 'bg-[#ECFDF5] text-[#15803D] border-[#A7F3D0]',
@@ -253,11 +254,7 @@ export default function AuditLogsPage() {
             </thead>
             <tbody className="divide-y divide-[#E4E4E7]">
               {loading && logs.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-[#71717A]">
-                    Loading security audit ledger...
-                  </td>
-                </tr>
+                <TableRowsSkeleton rows={8} cols={8} />
               ) : logs.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-[#71717A]">

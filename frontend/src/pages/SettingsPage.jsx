@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { Bell, Cpu, ExternalLink, Play, Pause, Radio, RotateCcw, ShieldAlert, Sliders, User, CheckCircle2, Send, X } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useMine } from '../contexts/MineContext';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
+import { SettingsSkeleton } from '../components/Skeletons';
 import { openExternalSimulator } from '../utils/externalSimulator';
+import { SPRING, tapScale } from '../utils/motion';
 
 const SAMPLE_ESP32_PAYLOAD = `{
   "deviceId": "ESP32-WOKWI-01",
@@ -26,6 +29,7 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState('simulation');
   const [settings, setSettings] = useState(null);
   const [devices, setDevices] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [intervalSec, setIntervalSec] = useState(3);
   const [manualSensorId, setManualSensorId] = useState('SENSOR-003');
   const [manualValue, setManualValue] = useState('1750');
@@ -38,8 +42,11 @@ export default function SettingsPage() {
   }));
 
   useEffect(() => {
-    api.get('/controls?limit=5').then(({ data }) => setSettings(data.settings || null)).catch(() => {});
-    api.get('/devices').then(({ data }) => setDevices(data.devices || [])).catch(() => {});
+    setLoading(true);
+    Promise.allSettled([
+      api.get('/controls?limit=5').then(({ data }) => setSettings(data.settings || null)).catch(() => {}),
+      api.get('/devices').then(({ data }) => setDevices(data.devices || [])).catch(() => {}),
+    ]).finally(() => setLoading(false));
   }, [simStatus?.scenario]);
 
   const updatePref = (key, value, storageKey) => {
@@ -150,34 +157,38 @@ export default function SettingsPage() {
           { id: 'simulation', label: 'Simulation & Thresholds', icon: Sliders },
           { id: 'hardware', label: 'Hardware & System Mode', icon: Cpu },
           { id: 'profile', label: 'Profile & Preferences', icon: User },
-        ].map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            onClick={() => setActiveTab(id)}
-            className={`px-4 py-2 rounded-lg text-xs font-medium flex items-center gap-2 border transition-colors ${
-              activeTab === id
-                ? 'bg-[#18181B] border-[#18181B] text-white shadow-sm'
-                : 'bg-white border-[#E4E4E7] text-[#52525B] hover:text-[#09090B] hover:bg-[#FAFAFA]'
-            }`}
-          >
-            <Icon className="h-4 w-4" />
-            <span>{label}</span>
-          </button>
-        ))}
+        ].map(({ id, label, icon: Icon }) => {
+          const active = activeTab === id;
+          return (
+            <motion.button
+              key={id}
+              whileTap={tapScale}
+              onClick={() => setActiveTab(id)}
+              className={`relative px-4 py-2 rounded-lg text-xs font-medium flex items-center gap-2 border transition-colors ${
+                active
+                  ? 'border-[#18181B] text-white shadow-sm'
+                  : 'bg-white border-[#E4E4E7] text-[#52525B] hover:text-[#09090B] hover:bg-[#FAFAFA]'
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="settingsTabPill"
+                  transition={SPRING.macSnappy}
+                  className="absolute inset-0 rounded-lg bg-[#18181B]"
+                  aria-hidden="true"
+                />
+              )}
+              <Icon className="relative z-10 h-4 w-4" />
+              <span className="relative z-10">{label}</span>
+            </motion.button>
+          );
+        })}
       </div>
 
-      {feedback && (
-        <div className="p-3.5 rounded-lg bg-white border border-[#E4E4E7] text-xs text-[#09090B] flex items-center justify-between">
-          <span className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0" />
-            {feedback}
-          </span>
-          <button onClick={() => setFeedback('')} className="text-[#71717A] hover:text-[#09090B] ml-4" aria-label="Dismiss">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
+      {loading && !settings ? (
+        <SettingsSkeleton />
+      ) : (
+        <>
       {activeTab === 'simulation' && (
         <div className="space-y-5">
           <div className="mono-card p-6 space-y-5">
@@ -395,6 +406,8 @@ export default function SettingsPage() {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

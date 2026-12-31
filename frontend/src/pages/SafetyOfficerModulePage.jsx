@@ -20,6 +20,7 @@ import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import StatusBadge from '../components/StatusBadge';
 import OperationsTaskPanel from '../components/OperationsTaskPanel';
+import { MetricGridSkeleton, TableSkeleton } from '../components/Skeletons';
 
 const COMPLIANCE_LIMITS = [
   { cat: 'METHANE', label: 'Methane (CH4)', unit: 'ppm', warn: 800, crit: 1500, color: '#4F46E5' },
@@ -37,7 +38,7 @@ export default function SafetyOfficerModulePage() {
   const canToggleAutoSafety = hasPerm(user, 'settings', 'manage');
   const canEmergencyDrill = hasAnyPerm(user, [['equipment', 'approve'], ['alerts', 'approve']]);
   const navigate = useNavigate();
-  const { sensors, zones, workers, alerts, operations, mineStatus, refreshAll } = useMine();
+  const { sensors, zones, workers, alerts, operations, mineStatus, initialLoading, refreshAll } = useMine();
   const [settings, setSettings] = useState(null);
   const [feedback, setFeedback] = useState('');
 
@@ -142,6 +143,13 @@ export default function SafetyOfficerModulePage() {
       )}
 
       {/* Safety KPI Row */}
+      {initialLoading && sensors.length === 0 ? (
+        <div className="space-y-5">
+          <MetricGridSkeleton count={4} />
+          <TableSkeleton rows={5} cols={5} />
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           title="Threshold Compliance"
@@ -377,6 +385,8 @@ export default function SafetyOfficerModulePage() {
           ))}
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

@@ -33,6 +33,7 @@ import DataTable from '../components/DataTable';
 import DetailDrawer from '../components/DetailDrawer';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusBadge from '../components/StatusBadge';
+import { DetailDrawerSkeleton, FilterBarSkeleton, MetricGridSkeleton, TableSkeleton } from '../components/Skeletons';
 
 const DEFAULT_ZONES = ['ZONE-A', 'ZONE-B', 'ZONE-C', 'ZONE-D', 'ZONE-E'];
 const EXTENDED_SHIFT_MS = 8 * 60 * 60 * 1000;
@@ -79,7 +80,7 @@ function getCertCompliance(worker) {
 
 export default function WorkersPage() {
   const { user } = useAuth();
-  const { workers, zones, sensors, alerts, refreshAll } = useMine();
+  const { workers, zones, sensors, alerts, initialLoading, refreshAll } = useMine();
   const allowCreate = hasPerm(user, 'workers', 'create');
   const allowEdit = hasPerm(user, 'workers', 'edit');
   const allowDelete = hasPerm(user, 'workers', 'delete');
@@ -544,6 +545,14 @@ export default function WorkersPage() {
         }
       />
 
+      {initialLoading && workers.length === 0 ? (
+        <div className="space-y-5">
+          <MetricGridSkeleton count={4} />
+          <FilterBarSkeleton controls={3} />
+          <TableSkeleton rows={7} cols={6} />
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           title="Total Registered Crew"
@@ -939,6 +948,8 @@ export default function WorkersPage() {
           </div>
         </div>
       </div>
+      </>
+      )}
 
       <DetailDrawer
         open={!!selectedWorker}
@@ -1130,7 +1141,7 @@ export default function WorkersPage() {
                 <Clock className="h-3.5 w-3.5" /> Worker RFID Timeline
               </div>
               {loadingDetail ? (
-                <div className="text-[#71717A] py-3">Loading checkpoint history...</div>
+                <DetailDrawerSkeleton />
               ) : (workerDetail?.rfidHistory || []).length === 0 ? (
                 <div className="text-[#71717A] py-3">No checkpoint scans recorded for {selectedWorker.workerId}.</div>
               ) : (

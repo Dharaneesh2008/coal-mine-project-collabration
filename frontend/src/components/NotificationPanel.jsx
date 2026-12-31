@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Bell, CheckCircle2, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import StatusBadge from './StatusBadge';
-import { dropdownPanel } from '../utils/motion';
+import { dropdownPanel, EASE, SPRING, tapScale } from '../utils/motion';
 
 export default function NotificationPanel({
   open,
@@ -23,9 +23,9 @@ export default function NotificationPanel({
           initial="initial"
           animate="animate"
           exit="exit"
-          className="absolute right-0 top-12 w-80 sm:w-96 z-50 rounded-xl bg-white border border-[#E4E4E7] shadow-2xl overflow-hidden"
+          className="absolute right-0 top-12 w-80 sm:w-96 z-50 rounded-2xl bg-white/95 mac-glass border border-[#E4E4E7] shadow-2xl overflow-hidden"
         >
-          <div className="px-4 py-3 border-b border-[#E4E4E7] bg-[#FAFAFA] flex items-center justify-between">
+          <div className="px-4 py-3 border-b border-[#E4E4E7] bg-[#FAFAFA]/90 flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#09090B]">
               <Bell className="h-4 w-4 text-[#09090B]" />
               <span>Safety Notifications</span>
@@ -41,13 +41,19 @@ export default function NotificationPanel({
                 All mine zones nominal. No active incident notifications.
               </div>
             ) : (
-              activeAlerts.slice(0, 8).map((a) => (
-                <div key={a.alertId} className="p-3.5 hover:bg-[#FAFAFA] transition-colors space-y-1.5">
+              activeAlerts.slice(0, 8).map((a, idx) => (
+                <motion.div
+                  key={a.alertId}
+                  initial={{ opacity: 0, x: 10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: idx * 0.03, duration: 0.2, ease: EASE.mac }}
+                  className="p-3.5 hover:bg-[#FAFAFA] transition-colors space-y-1.5"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#09090B] flex items-center gap-1.5 truncate">
                       <AlertTriangle
                         className={`h-3.5 w-3.5 shrink-0 ${
-                          a.severity === 'CRITICAL' ? 'text-[#DC2626]' : 'text-[#D97706]'
+                          a.severity === 'CRITICAL' ? 'text-[#DC2626] sm-pulse-safe' : 'text-[#D97706]'
                         }`}
                       />
                       <span className="truncate">{a.title}</span>
@@ -60,15 +66,16 @@ export default function NotificationPanel({
                       {a.zoneId} • {new Date(a.createdAt).toLocaleTimeString()}
                     </span>
                     {a.status === 'ACTIVE' && onAcknowledge && (
-                      <button
+                      <motion.button
+                        whileTap={tapScale}
                         onClick={() => onAcknowledge(a.alertId)}
                         className="inline-flex items-center gap-1 text-[#09090B] hover:underline font-semibold"
                       >
                         <CheckCircle2 className="h-3 w-3" /> Acknowledge
-                      </button>
+                      </motion.button>
                     )}
                   </div>
-                </div>
+                </motion.div>
               ))
             )}
           </div>

@@ -21,6 +21,7 @@ import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import StatusBadge from '../components/StatusBadge';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { TableRowsSkeleton } from '../components/Skeletons';
 
 const ALL_ZONES = ['ZONE-A', 'ZONE-B', 'ZONE-C', 'ZONE-D', 'ZONE-E'];
 
@@ -35,6 +36,7 @@ export default function UsersPage() {
 
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -63,20 +65,22 @@ export default function UsersPage() {
   });
 
   const loadData = () => {
+    setLoading(true);
     const params = new URLSearchParams();
     if (roleFilter !== 'ALL') params.set('role', roleFilter);
     if (statusFilter !== 'ALL') params.set('status', statusFilter);
     if (search.trim()) params.set('search', search.trim());
 
-    api
-      .get(`/auth/users?${params.toString()}`)
-      .then(({ data }) => setUsers(data.users || []))
-      .catch((err) => setFeedback(err.response?.data?.error || 'Could not load user directory.'));
-
-    api
-      .get('/roles')
-      .then(({ data }) => setRoles(data.roles || []))
-      .catch(() => {});
+    Promise.allSettled([
+      api
+        .get(`/auth/users?${params.toString()}`)
+        .then(({ data }) => setUsers(data.users || []))
+        .catch((err) => setFeedback(err.response?.data?.error || 'Could not load user directory.')),
+      api
+        .get('/roles')
+        .then(({ data }) => setRoles(data.roles || []))
+        .catch(() => {}),
+    ]).finally(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -284,7 +288,10 @@ export default function UsersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E4E4E7] text-xs">
-              {users.map((u) => {
+              {loading && users.length === 0 ? (
+                <TableRowsSkeleton rows={6} cols={6} />
+              ) : (
+                users.map((u) => {
                 const isSelf = u.id === currentUser?.id || u.email === currentUser?.email;
                 const hasCustom = Boolean(u.customPermissions && Object.keys(u.customPermissions).length > 0);
                 return (
@@ -374,7 +381,8 @@ export default function UsersPage() {
                     </td>
                   </tr>
                 );
-              })}
+              })
+              )}
             </tbody>
           </table>
         </div>

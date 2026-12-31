@@ -1,6 +1,6 @@
 import React, { Suspense, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useScroll, useSpring } from 'framer-motion';
 import { AlertTriangle, ArrowRight, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMine } from '../contexts/MineContext';
@@ -8,7 +8,12 @@ import { hasPerm, isWorkerRole } from '../utils/roleConfig';
 import { alertSlideIn, pageVariants } from '../utils/motion';
 import Sidebar from '../components/Sidebar';
 import Topbar from '../components/Topbar';
+import MacDock from '../components/MacDock';
+import LiveToastStack from '../components/LiveToastStack';
+import DynamicIslandHud from '../components/DynamicIslandHud';
+import AmbientMotionBackdrop from '../components/AmbientMotionBackdrop';
 import { PageSkeleton } from '../components/LoadingScreen';
+import { DigitalTwinSkeleton } from '../components/Skeletons';
 import ErrorState from '../components/ErrorState';
 
 export default function DashboardLayout() {
@@ -16,9 +21,12 @@ export default function DashboardLayout() {
   const { alerts, zones, loadError, refreshAll } = useMine();
   const navigate = useNavigate();
   const location = useLocation();
+  const { scrollYProgress } = useScroll();
+  const scrollScaleX = useSpring(scrollYProgress, { stiffness: 280, damping: 32, restDelta: 0.001 });
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [spotlightOpen, setSpotlightOpen] = useState(false);
 
   const unresolvedAlerts = alerts.filter((a) => a.status !== 'RESOLVED');
   const criticalAlerts = unresolvedAlerts.filter((a) => a.severity === 'CRITICAL');
@@ -32,7 +40,14 @@ export default function DashboardLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)] flex">
+    <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)] flex relative">
+      <div className="sm-workspace-aurora" aria-hidden="true" />
+      <AmbientMotionBackdrop density={22} opacity={0.28} />
+      <motion.div
+        aria-hidden="true"
+        style={{ scaleX: scrollScaleX, transformOrigin: 'left' }}
+        className="no-print fixed top-0 left-0 right-0 h-[2.5px] bg-gradient-to-r from-[#2563EB] via-[#0891B2] to-[#16A34A] z-50 pointer-events-none"
+      />
       <Sidebar
         collapsed={collapsed}
         onToggleCollapse={() => setCollapsed((v) => !v)}
@@ -49,7 +64,12 @@ export default function DashboardLayout() {
           onOpenMobileMenu={() => setMobileOpen(true)}
           user={user}
           onLogout={handleLogout}
+          spotlightOpen={spotlightOpen}
+          setSpotlightOpen={setSpotlightOpen}
         />
+
+        <LiveToastStack user={user} />
+        <DynamicIslandHud user={user} />
 
         <AnimatePresence initial={false}>
           {canInspectAlerts && activeAlertsCount > 0 && location.pathname !== '/alerts' && (
@@ -109,20 +129,33 @@ export default function DashboardLayout() {
           </div>
         )}
 
-        <main className="flex-1 p-4 lg:p-6 overflow-x-hidden">
-          <Suspense fallback={<PageSkeleton />}>
-            <motion.div
-              key={location.pathname}
-              variants={pageVariants}
-              initial="initial"
-              animate="animate"
-              className="max-w-[1640px] mx-auto"
-            >
-              <Outlet />
-            </motion.div>
+        <main className="flex-1 p-4 lg:p-6 pb-24 overflow-x-hidden">
+          <Suspense
+            fallback={
+              location.pathname === '/digital-twin' ? <DigitalTwinSkeleton /> : <PageSkeleton />
+            }
+          >
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={location.pathname}
+                variants={pageVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="max-w-[1640px] mx-auto"
+              >
+                <Outlet />
+              </motion.div>
+            </AnimatePresence>
           </Suspense>
         </main>
       </div>
+
+      <MacDock
+        user={user}
+        activeAlertsCount={activeAlertsCount}
+        onOpenSpotlight={() => setSpotlightOpen(true)}
+      />
     </div>
   );
 }

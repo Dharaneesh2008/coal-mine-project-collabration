@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { getRoleMeta, getSidebarNavForUser } from '../utils/roleConfig';
-import { DURATION, EASE, SPRING } from '../utils/motion';
+import { dockHover, SPRING, tapScale } from '../utils/motion';
 
 function getNavGroup(to) {
   if (['/analytics', '/history', '/reports'].includes(to)) return 'Intelligence & Audits';
@@ -51,9 +51,14 @@ function SidebarContent({
       {/* Brand Header */}
       <div className="h-16 px-4 flex items-center justify-between border-b border-[#27272A] shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="h-9 w-9 rounded-lg bg-white text-[#09090B] flex items-center justify-center shrink-0 shadow-sm">
+          <motion.div
+            whileHover={{ scale: 1.08, rotate: -4 }}
+            whileTap={tapScale}
+            transition={SPRING.dock}
+            className="h-9 w-9 rounded-lg bg-white text-[#09090B] flex items-center justify-center shrink-0 shadow-sm"
+          >
             <Shield className="h-5 w-5" />
-          </div>
+          </motion.div>
           {!collapsed && (
             <div className="min-w-0">
               <div className="text-sm font-bold tracking-wide text-white leading-none">
@@ -96,9 +101,14 @@ function SidebarContent({
               idx > 0 && <div className="mx-2 my-2 border-t border-[#27272A]" />
             )}
 
-            {group.items.map(({ to, label, icon: Icon, end }) => (
-              <NavLink
+            {group.items.map(({ to, label, icon: Icon, end }, itemIdx) => (
+              <motion.div
                 key={to}
+                initial={{ opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: Math.min((idx * 4 + itemIdx) * 0.015, 0.25), duration: 0.22 }}
+              >
+              <NavLink
                 to={to}
                 end={end}
                 onClick={onNavClick}
@@ -123,14 +133,18 @@ function SidebarContent({
                         aria-hidden="true"
                       />
                     )}
-                    <div className="relative z-10 flex items-center gap-3 min-w-0">
+                    <motion.div
+                      whileHover={collapsed ? dockHover : { x: 2, transition: SPRING.dock }}
+                      whileTap={tapScale}
+                      className="relative z-10 flex items-center gap-3 min-w-0 w-full"
+                    >
                       <Icon
-                        className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105 ${
+                        className={`h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110 ${
                           isActive ? 'text-[#09090B]' : 'text-[#71717A] group-hover:text-white'
                         }`}
                       />
                       {!collapsed && <span className="truncate">{label}</span>}
-                    </div>
+                    </motion.div>
 
                     {to === '/alerts' && activeAlertsCount > 0 && (
                       <span
@@ -163,6 +177,7 @@ function SidebarContent({
                   </>
                 )}
               </NavLink>
+              </motion.div>
             ))}
           </div>
         ))}
@@ -218,13 +233,13 @@ export default function Sidebar({
       <motion.aside
         initial={false}
         animate={{ width: collapsed ? 74 : 256 }}
-        transition={{ duration: DURATION.normal, ease: EASE.standard }}
+        transition={SPRING.mac}
         className="no-print hidden lg:block shrink-0"
       >
         <motion.div
           initial={false}
           animate={{ width: collapsed ? 74 : 256 }}
-          transition={{ duration: DURATION.normal, ease: EASE.standard }}
+          transition={SPRING.mac}
           className="fixed top-0 bottom-0 left-0 z-30"
         >
           <SidebarContent

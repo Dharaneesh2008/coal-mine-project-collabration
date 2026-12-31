@@ -5,10 +5,11 @@ import { useMine } from '../contexts/MineContext';
 import PageHeader from '../components/PageHeader';
 import MetricCard from '../components/MetricCard';
 import StatusBadge from '../components/StatusBadge';
+import { MetricGridSkeleton, TableSkeleton } from '../components/Skeletons';
 
 export default function IotEngineerDashboardPage() {
   const navigate = useNavigate();
-  const { sensors, alerts } = useMine();
+  const { sensors, alerts, initialLoading } = useMine();
 
   const onlineSensors = sensors.filter((s) => s.connectionStatus === 'ONLINE' && s.deviceId !== 'AWAITING-WOKWI');
   const offlineSensors = sensors.filter((s) => s.connectionStatus !== 'ONLINE' || s.deviceId === 'AWAITING-WOKWI');
@@ -62,6 +63,13 @@ export default function IotEngineerDashboardPage() {
         </div>
       </div>
 
+      {initialLoading && sensors.length === 0 ? (
+        <div className="space-y-5">
+          <MetricGridSkeleton count={4} />
+          <TableSkeleton rows={5} cols={4} />
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard title="Registered Sensors" value={sensors.length} subtitle="Configured across mine sectors" icon={Radio} tone="neutral" onClick={() => navigate('/sensors')} />
         <MetricCard title="Online Channels" value={onlineSensors.length} subtitle="Actively streaming telemetry" icon={Wifi} tone="success" />
@@ -153,6 +161,8 @@ export default function IotEngineerDashboardPage() {
           )}
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

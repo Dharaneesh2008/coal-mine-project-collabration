@@ -5,9 +5,10 @@ import { useMine } from '../contexts/MineContext';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import DataTable from '../components/DataTable';
+import { ChartPanelSkeleton, TableSkeleton } from '../components/Skeletons';
 
 export default function ControlsPage() {
-  const { sensors, zones, simStatus, refreshAll } = useMine();
+  const { sensors, zones, simStatus, initialLoading, refreshAll } = useMine();
   const [controlEvents, setControlEvents] = useState([]);
   const [settings, setSettings] = useState(null);
   const [manualSensorId, setManualSensorId] = useState('SENSOR-003');
@@ -133,6 +134,13 @@ export default function ControlsPage() {
         </div>
       )}
 
+      {initialLoading && zones.length === 0 ? (
+        <div className="space-y-5">
+          <ChartPanelSkeleton heightClass="h-56" />
+          <TableSkeleton rows={5} cols={4} />
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-7 mono-card p-5 space-y-4">
           <div className="flex items-center justify-between">
@@ -250,6 +258,8 @@ export default function ControlsPage() {
           { key: 'mode', header: 'Mode / HW', align: 'right', render: (c) => <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#F1F5F9] border border-[#E2E8F0]">{c.mode} • HW:{c.hardwareDispatched ? 'YES' : 'NO'}</span> },
         ]}
       />
+      </>
+      )}
     </div>
   );
 }

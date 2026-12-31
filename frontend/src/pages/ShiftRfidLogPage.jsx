@@ -6,10 +6,12 @@ import PageHeader from '../components/PageHeader';
 import FilterBar from '../components/FilterBar';
 import SearchBar from '../components/SearchBar';
 import DataTable from '../components/DataTable';
+import { TableSkeleton } from '../components/Skeletons';
 
 export default function ShiftRfidLogPage() {
   const { workers, zones, refreshAll } = useMine();
   const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [zoneFilter, setZoneFilter] = useState('ALL');
   const [actionFilter, setActionFilter] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -19,13 +21,15 @@ export default function ShiftRfidLogPage() {
   const [feedback, setFeedback] = useState('');
 
   const loadHistory = () => {
+    setLoading(true);
     const params = new URLSearchParams({ limit: '50' });
     if (zoneFilter !== 'ALL') params.set('zoneId', zoneFilter);
     if (actionFilter !== 'ALL') params.set('action', actionFilter);
     api
       .get(`/rfid/history?${params.toString()}`)
       .then(({ data }) => setEvents(data.events || []))
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -201,7 +205,11 @@ export default function ShiftRfidLogPage() {
         </select>
       </FilterBar>
 
-      <DataTable columns={columns} data={filtered} keyField="eventId" />
+      {loading && events.length === 0 ? (
+        <TableSkeleton rows={7} cols={5} />
+      ) : (
+        <DataTable columns={columns} data={filtered} keyField="eventId" />
+      )}
     </div>
   );
 }

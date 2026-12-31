@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { AlertTriangle, Calendar, Download, FileSpreadsheet, Printer, Radio, Users, Wrench } from 'lucide-react';
 import api from '../services/api';
 import { useMine } from '../contexts/MineContext';
@@ -9,10 +10,12 @@ import MetricCard from '../components/MetricCard';
 import FilterBar from '../components/FilterBar';
 import DataTable from '../components/DataTable';
 import StatusBadge from '../components/StatusBadge';
+import { MetricGridSkeleton, TableSkeleton } from '../components/Skeletons';
+import { SPRING, tapScale } from '../utils/motion';
 
 export default function ReportsPage() {
   const { user } = useAuth();
-  const { sensors, alerts, workers } = useMine();
+  const { sensors, alerts, workers, initialLoading } = useMine();
   const canExport = hasPerm(user, 'reports', 'export');
   const canViewWorkers = hasPerm(user, 'workers', 'view');
   const canViewEquipment = hasPerm(user, 'equipment', 'view');
@@ -132,17 +135,29 @@ export default function ReportsPage() {
 
       <FilterBar>
         <div className="flex flex-wrap gap-1.5">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setReportTab(t.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                reportTab === t.id ? 'bg-[#18181B] text-white shadow-sm' : 'bg-[#FAFAFA] text-[#52525B] border border-[#E4E4E7] hover:text-[#09090B]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+          {tabs.map((t) => {
+            const active = reportTab === t.id;
+            return (
+              <motion.button
+                key={t.id}
+                whileTap={tapScale}
+                onClick={() => setReportTab(t.id)}
+                className={`relative px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  active ? 'text-white' : 'bg-[#FAFAFA] text-[#52525B] border border-[#E4E4E7] hover:text-[#09090B]'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="reportTabPill"
+                    transition={SPRING.macSnappy}
+                    className="absolute inset-0 rounded-lg bg-[#18181B] shadow-sm"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{t.label}</span>
+              </motion.button>
+            );
+          })}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 ml-auto">
@@ -160,6 +175,13 @@ export default function ReportsPage() {
         </div>
       </FilterBar>
 
+      {initialLoading && sensors.length === 0 ? (
+        <div className="space-y-4">
+          <MetricGridSkeleton count={4} />
+          <TableSkeleton rows={6} cols={6} />
+        </div>
+      ) : (
+        <>
       {reportTab === 'sensors' && (
         <DataTable
           keyField="sensorId"
@@ -223,6 +245,8 @@ export default function ReportsPage() {
             { key: 'status', header: 'Status', align: 'right', render: (e) => <StatusBadge status={e.fault ? 'CRITICAL' : e.status || (e.isOn ? 'ONLINE' : 'OFFLINE')} size="xs" /> },
           ]}
         />
+      )}
+      </>
       )}
 
       <div className="text-xs text-[#64748B] flex items-center gap-1.5">
